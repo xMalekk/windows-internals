@@ -1,25 +1,17 @@
-# 04 — DLLs & The Loader
+# 04 - DLLs & The Loader
 
 ## What Is a DLL?
 
-A DLL (Dynamic Link Library) is a PE file that can't run on its own — it needs a host process to load it. It shares code and data across multiple processes. Instead of every program including its own file-handling code, they all use `kernel32.dll`.
+A DLL (Dynamic Link Library) is a PE file that can't run on its own - it needs a host process to load it. It shares code and data across multiple processes. Instead of every program including its own file-handling code, they all use `kernel32.dll`.
 
-```
-notepad.exe  ─┐
-chrome.exe   ─┼─→ kernel32.dll (file I/O, memory, processes)
-explorer.exe ─┘
-
-chrome.exe   ─┐
-firefox.exe  ─┼─→ ws2_32.dll (networking)
-outlook.exe  ─┘
-```
+<div class="diagram"><div class="diagram-cap">One DLL, many processes</div><div class="flow"><div class="node">notepad.exe<br>chrome.exe<br>explorer.exe</div><span class="arr">&#8594;</span><div class="node hl">kernel32.dll<span class="ns">file I/O, memory, processes</span></div></div><div class="flow"><div class="node">chrome.exe<br>firefox.exe<br>outlook.exe</div><span class="arr">&#8594;</span><div class="node hl">ws2_32.dll<span class="ns">networking</span></div></div></div>
 
 ### DLL vs EXE
 
 | | EXE | DLL |
 |--|-----|-----|
 | Entry point | `main()` / `WinMain()` | `DllMain()` |
-| Can run standalone | Yes | No — needs a host process |
+| Can run standalone | Yes | No - needs a host process |
 | PE Characteristics flag | `IMAGE_FILE_EXECUTABLE_IMAGE` | `IMAGE_FILE_DLL` |
 | Loaded by | OS | Host process (at load time or runtime) |
 
@@ -48,7 +40,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpReserved) {
 }
 ```
 
-`DLL_PROCESS_ATTACH` is the most important — it runs when the DLL is first loaded. Malicious DLLs put their payload here, so it executes as soon as the DLL is loaded, regardless of which function the host program intended to call.
+`DLL_PROCESS_ATTACH` is the most important - it runs when the DLL is first loaded. Malicious DLLs put their payload here, so it executes as soon as the DLL is loaded, regardless of which function the host program intended to call.
 
 ## How Windows Loads DLLs
 
@@ -86,7 +78,7 @@ FARPROC pConnect = GetProcAddress(hMod, "connect");
 FreeLibrary(hMod);
 ```
 
-This is how shellcode works — it finds `LoadLibrary` and `GetProcAddress` in kernel32.dll, then uses them to load any other DLL and resolve any function.
+This is how shellcode works - it finds `LoadLibrary` and `GetProcAddress` in kernel32.dll, then uses them to load any other DLL and resolve any function.
 
 ## DLL Search Order
 
@@ -120,7 +112,7 @@ DLL hijack:
 ```
 
 **DLL hijacking is powerful because:**
-- The application is legitimate and signed — AV trusts it
+- The application is legitimate and signed - AV trusts it
 - Your DLL runs in the context of that trusted application
 - If the app runs as SYSTEM or admin, your DLL does too
 - The load looks completely normal to EDR
@@ -149,7 +141,7 @@ Instead of completely replacing the legitimate DLL (which might crash the applic
 
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpReserved) {
     if (fdwReason == DLL_PROCESS_ATTACH) {
-        // Your payload here — runs when loaded
+        // Your payload here - runs when loaded
         CreateThread(NULL, 0, PayloadThread, NULL, 0, NULL);
     }
     return TRUE;
@@ -163,15 +155,15 @@ The application works normally (exports are forwarded), but your payload runs in
 ### How the Loader Maps a DLL
 
 ```
-1. NtCreateFile() — open the DLL file
-2. NtCreateSection() — create a section object (file mapping)
-3. NtMapViewOfSection() — map the section into the process's address space
-4. Process relocations — fix up addresses if loaded at non-preferred base
-5. Resolve imports — recursively load dependencies
-6. Initialize TLS — set up Thread Local Storage
+1. NtCreateFile() - open the DLL file
+2. NtCreateSection() - create a section object (file mapping)
+3. NtMapViewOfSection() - map the section into the process's address space
+4. Process relocations - fix up addresses if loaded at non-preferred base
+5. Resolve imports - recursively load dependencies
+6. Initialize TLS - set up Thread Local Storage
 7. Call TLS callbacks
 8. Call DllMain(DLL_PROCESS_ATTACH)
-9. Update PEB_LDR_DATA — add entry to the loaded module list
+9. Update PEB_LDR_DATA - add entry to the loaded module list
 ```
 
 ### Reflective DLL Loading
@@ -196,7 +188,7 @@ Normal DLL loading leaves traces:
 
 No `LoadLibrary` call, no section object, no entry in the PEB module list, no image load event. The DLL appears as anonymous private memory, not as a loaded module.
 
-**Detection:** EDR scans for executable memory that's not backed by a file on disk. The memory has code in it but doesn't correspond to any loaded module — suspicious.
+**Detection:** EDR scans for executable memory that's not backed by a file on disk. The memory has code in it but doesn't correspond to any loaded module - suspicious.
 
 ### Manual Mapping
 
@@ -216,7 +208,7 @@ for (each section) {
 }
 
 // Inject a stub that processes relocations and imports, then calls DllMain
-// ... (complex — needs to be PIC and run in the target's context)
+// ... (complex - needs to be PIC and run in the target's context)
 ```
 
 ## KnownDLLs
@@ -246,7 +238,7 @@ OBJECT_ATTRIBUTES oa;
 InitializeObjectAttributes(&oa, &name, OBJ_CASE_INSENSITIVE, NULL, NULL);
 NtOpenSection(&hSection, SECTION_MAP_READ, &oa);
 
-// Map it — this gives a clean, unhooked copy
+// Map it - this gives a clean, unhooked copy
 void *clean = NULL;
 SIZE_T size = 0;
 NtMapViewOfSection(hSection, GetCurrentProcess(), &clean, 0, 0, NULL, &size, ViewUnmap, 0, PAGE_READONLY);
@@ -272,7 +264,7 @@ CreateRemoteThread(hTarget, NULL, 0, (LPTHREAD_START_ROUTINE)pLoadLib, remote, 0
 
 **Why this works:** `LoadLibrary` takes one argument (the DLL path), which is the same signature as a thread start routine. `CreateRemoteThread` calls `LoadLibrary("C:\\evil\\payload.dll")` in the target process, which loads your DLL and calls its `DllMain`.
 
-**Detection:** Very noisy — `CreateRemoteThread` into another process is a classic IOC.
+**Detection:** Very noisy - `CreateRemoteThread` into another process is a classic IOC.
 
 ### SetWindowsHookEx
 
@@ -283,7 +275,7 @@ Install a Windows hook that forces your DLL to be loaded into processes that han
 HMODULE hDll = LoadLibrary("hook.dll");
 HOOKPROC hookProc = (HOOKPROC)GetProcAddress(hDll, "HookProc");
 
-// Install a keyboard hook — DLL gets loaded into every process that receives keyboard input
+// Install a keyboard hook - DLL gets loaded into every process that receives keyboard input
 SetWindowsHookEx(WH_KEYBOARD_LL, hookProc, hDll, 0);
 ```
 
@@ -305,14 +297,14 @@ This is a persistence mechanism more than an injection technique. Requires admin
 
 ## Key Takeaways
 
-1. DLLs are shared libraries — `DllMain(DLL_PROCESS_ATTACH)` runs when loaded, making it the payload trigger for malicious DLLs
-2. The DLL search order creates hijacking opportunities — placing a DLL in the application directory beats System32
-3. DLL side-loading forwards exports to the real DLL while running a payload — the application works normally
-4. The Windows loader creates observable artifacts (PEB entries, section objects, ETW events) — reflective loading avoids these
+1. DLLs are shared libraries - `DllMain(DLL_PROCESS_ATTACH)` runs when loaded, making it the payload trigger for malicious DLLs
+2. The DLL search order creates hijacking opportunities - placing a DLL in the application directory beats System32
+3. DLL side-loading forwards exports to the real DLL while running a payload - the application works normally
+4. The Windows loader creates observable artifacts (PEB entries, section objects, ETW events) - reflective loading avoids these
 5. KnownDLLs are cached and can't be hijacked, but they're a clean source for unhooking
 6. `LoadLibrary` injection via `CreateRemoteThread` is the simplest but most detected injection method
 7. Manual mapping gives the most stealth but requires implementing your own PE loader
 
 ---
 
-[← Previous: 03 — The PE Format](03-pe-format.md) | [Next: 05 — Windows APIs & The Syscall Path →](05-windows-apis-and-syscalls.md)
+[← Previous: 03 - The PE Format](03-pe-format.md) | [Next: 05 - Windows APIs & The Syscall Path →](05-windows-apis-and-syscalls.md)

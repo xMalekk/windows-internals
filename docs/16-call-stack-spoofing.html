@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Call Stack Spoofing · Malek Abbes</title>
+<meta name="description" content="Return-address spoofing, synthetic frames, thread-pool abuse, stack desync.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html" class="active"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="15-unhooking.html">&#8592; Unhooking Techniques</a><a href="17-sleep-obfuscation.html">Sleep Obfuscation &#8594;</a></nav>
+  <span class="kicker">Part III · OFFENSIVE TRADECRAFT · Chapter 16 &middot; 10 min read</span>
+  <h1>Call Stack Spoofing</h1>
+  <article class="prose">
+<p>Direct and indirect syscalls bypass user-mode hooks, but modern EDRs have a second line of detection: <strong>call stack analysis</strong>. When a syscall enters the kernel, the EDR's kernel driver examines the calling thread's stack to determine where the call originated. If the return addresses don't point to known, legitimate modules, the call is flagged as shellcode or an injected payload.</p>
+<h2 id="why-the-call-stack-matters">Why the Call Stack Matters</h2>
+<h3 id="a-legitimate-call-stack">A legitimate call stack</h3>
+<div class="highlight"><pre><span></span><code>NtAllocateVirtualMemory       ← syscall being made
+  ← kernel32.dll + 0x1A3F0   ← called by kernel32
+    ← myapp.exe + 0x1234     ← called by the application
+      ← ntdll.dll + 0x5678   ← thread start routine
+</code></pre></div>
+
+<p>Every return address points into a <strong>known module</strong> (a PE loaded on disk). The EDR can verify each address by:</p>
+<ol>
+<li>Checking which module's address range contains it</li>
+<li>Verifying that the address corresponds to a <code>CALL</code> instruction in that module</li>
+<li>Confirming the module is backed by a file on disk (not anonymous memory)</li>
+</ol>
+<h3 id="a-suspicious-call-stack-from-shellcode">A suspicious call stack (from shellcode)</h3>
+<div class="highlight"><pre><span></span><code>NtAllocateVirtualMemory       ← syscall being made
+  ← 0x00001A0040050          ← return address in unbacked memory
+</code></pre></div>
+
+<p>The return address <code>0x00001A0040050</code> doesn't fall inside any loaded module. It's in a private, unbacked memory region - almost certainly shellcode or injected code. Immediate detection.</p>
+<h3 id="a-suspicious-call-stack-direct-syscall-from-a-loader">A suspicious call stack (direct syscall from a loader)</h3>
+<div class="highlight"><pre><span></span><code>NtAllocateVirtualMemory       ← syscall (not from ntdll!)
+  ← loader.exe + 0x2A00      ← the syscall instruction is in the loader
+</code></pre></div>
+
+<p>The <code>syscall</code> instruction came from <code>loader.exe</code>, not from <code>ntdll.dll</code>. Legitimate programs never contain <code>syscall</code> instructions - they always go through ntdll. The EDR flags this as a direct syscall bypass attempt.</p>
+<h2 id="how-edrs-walk-the-stack">How EDRs Walk the Stack</h2>
+<h3 id="rbp-based-stack-walking">RBP-based stack walking</h3>
+<p>The traditional approach uses frame pointers (RBP) to walk the call chain:</p>
+<div class="diagram"><div class="diagram-cap">Walking the stack with frame pointers (RBP)</div><div class="stack-cap">High addresses</div><div class="stack mem"><div class="layer"><span class="lt">Caller's RBP</span><span class="ls">saved frame pointer</span></div><div class="layer"><span class="lt">Return address</span><span class="ls">return into function B</span></div><div class="layer"><span class="lt">Function B locals</span></div><div class="layer accent"><span class="lt">Current RBP</span><span class="ls">&rarr; points to caller's saved RBP</span></div><div class="layer"><span class="lt">Return address</span><span class="ls">return into function C</span></div><div class="layer"><span class="lt">Function C locals</span></div><div class="layer"><span class="lt">RSP (current)</span></div></div><div class="stack-cap bot">Low addresses</div><ol style="font-size:13.5px;color:var(--body);margin:10px 0 0 1.2em"><li>Read <code>[RBP]</code> &rarr; previous RBP</li><li>Read <code>[RBP + 8]</code> &rarr; return address</li><li>Follow the chain upward</li></ol></div>
+
+<h3 id="rtlvirtualunwind-based-stack-walking">RtlVirtualUnwind-based stack walking</h3>
+<p>Modern x64 Windows uses <strong>unwind information</strong> stored in the PE's <code>.pdata</code> section. Each function has an <code>UNWIND_INFO</code> record describing its stack frame, saved registers, and how to restore the previous frame.</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// The EDR (or debugger) uses this API:</span>
+<span class="n">RtlVirtualUnwind</span><span class="p">(</span>
+<span class="w">    </span><span class="n">UNW_FLAG_NHANDLER</span><span class="p">,</span>
+<span class="w">    </span><span class="n">ImageBase</span><span class="p">,</span><span class="w">          </span><span class="c1">// module base</span>
+<span class="w">    </span><span class="n">ControlPc</span><span class="p">,</span><span class="w">          </span><span class="c1">// current instruction address</span>
+<span class="w">    </span><span class="n">FunctionEntry</span><span class="p">,</span><span class="w">      </span><span class="c1">// RUNTIME_FUNCTION from .pdata</span>
+<span class="w">    </span><span class="o">&amp;</span><span class="n">Context</span><span class="p">,</span><span class="w">           </span><span class="c1">// thread context (modified to previous frame)</span>
+<span class="w">    </span><span class="o">&amp;</span><span class="n">HandlerData</span><span class="p">,</span>
+<span class="w">    </span><span class="o">&amp;</span><span class="n">EstablisherFrame</span><span class="p">,</span>
+<span class="w">    </span><span class="nb">NULL</span>
+<span class="p">);</span>
+<span class="c1">// After this call, Context.Rip = the return address (previous frame)</span>
+<span class="c1">// Repeat to walk up the entire stack</span>
+</code></pre></div>
+
+<p>The key detail: <code>RtlVirtualUnwind</code> finds <code>RUNTIME_FUNCTION</code> entries by searching the PE's <code>.pdata</code> section. If the current <code>Rip</code> doesn't fall within any module, or the module has no <code>.pdata</code> entry for that address, the unwinding fails - signaling unbacked or anomalous code.</p>
+<h3 id="what-edr-checks-at-each-frame">What EDR checks at each frame</h3>
+<p>For each return address found during the stack walk:</p>
+<div class="highlight"><pre><span></span><code>1. Does the address fall within a loaded module?
+   No → ALERT: executing from unbacked memory (shellcode)
+
+2. Is the module backed by a file on disk?
+   No → ALERT: reflectively loaded code
+
+3. Is the instruction at [return_address - 5] a CALL instruction?
+   No → ALERT: the return address wasn't reached by a normal CALL
+   (spoofed return addresses often don't have a preceding CALL)
+
+4. Does the module have a valid .pdata entry for this frame?
+   No → ALERT: missing unwind info (custom shellcode rarely has .pdata)
+
+5. Is the module signed?
+   No → WARNING: unsigned code in the call chain
+</code></pre></div>
+
+<h2 id="spoofing-techniques">Spoofing Techniques</h2>
+<h3 id="synthetic-stack-frames">Synthetic Stack Frames</h3>
+<p>Manually construct fake stack frames before making the API call, so the stack looks like a legitimate call chain:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Concept: push fake return addresses onto the stack before the syscall</span>
+
+<span class="c1">// We want the stack to look like:</span>
+<span class="c1">//   NtAllocateVirtualMemory</span>
+<span class="c1">//     ← ntdll.dll + 0xXXXX    (fake)</span>
+<span class="c1">//       ← kernel32.dll + 0xYYYY  (fake)</span>
+<span class="c1">//         ← our_code             (real, but deep enough that EDR might not check)</span>
+
+<span class="kt">void</span><span class="w"> </span><span class="nf">SpoofedSyscall</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="c1">// Find gadget addresses in legitimate modules</span>
+<span class="w">    </span><span class="c1">// A "gadget" is a RET instruction (0xC3) at a known address in a DLL</span>
+<span class="w">    </span><span class="n">BYTE</span><span class="w"> </span><span class="o">*</span><span class="n">ntdllBase</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">GetModuleHandleA</span><span class="p">(</span><span class="s">"ntdll.dll"</span><span class="p">);</span>
+<span class="w">    </span><span class="n">BYTE</span><span class="w"> </span><span class="o">*</span><span class="n">k32Base</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">GetModuleHandleA</span><span class="p">(</span><span class="s">"kernel32.dll"</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Find a RET gadget in kernel32 (just scan for 0xC3)</span>
+<span class="w">    </span><span class="n">DWORD_PTR</span><span class="w"> </span><span class="n">k32RetGadget</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">FindGadget</span><span class="p">(</span><span class="n">k32Base</span><span class="p">,</span><span class="w"> </span><span class="mh">0xC3</span><span class="p">);</span>
+<span class="w">    </span><span class="n">DWORD_PTR</span><span class="w"> </span><span class="n">ntdllRetGadget</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">FindGadget</span><span class="p">(</span><span class="n">ntdllBase</span><span class="p">,</span><span class="w"> </span><span class="mh">0xC3</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Build a fake call chain by pushing these addresses</span>
+<span class="w">    </span><span class="c1">// When the stack is walked, it sees:</span>
+<span class="w">    </span><span class="c1">//   return to ntdll → return to kernel32 → looks normal</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<h3 id="the-problem-with-simple-spoofing">The problem with simple spoofing</h3>
+<p>Pushing fake return addresses is easy, but modern stack unwinding uses <code>.pdata</code> records that describe each function's stack frame size and saved registers. A fake return address that points to the middle of a function, or to an address without a matching <code>RUNTIME_FUNCTION</code> entry, will cause <code>RtlVirtualUnwind</code> to fail or produce inconsistent results.</p>
+<p>Effective spoofing requires:</p>
+<ul>
+<li>Return addresses that point to the <strong>start of real functions</strong> (or at least to addresses with valid <code>.pdata</code> entries)</li>
+<li>Correct frame sizes between each fake frame (so the unwinder finds the next frame correctly)</li>
+<li>Proper RBP chain (if the EDR uses frame-pointer walking)</li>
+</ul>
+<h3 id="thread-pool-abuse">Thread Pool Abuse</h3>
+<p>Windows thread pool functions execute callbacks from legitimate system threads with clean call stacks. Instead of calling APIs directly from your shellcode, queue the work through the thread pool:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Using TpAllocWork / TpPostWork / TpReleaseWork</span>
+
+<span class="c1">// 1. Resolve thread pool functions</span>
+<span class="k">typedef</span><span class="w"> </span><span class="n">NTSTATUS</span><span class="w"> </span><span class="p">(</span><span class="n">NTAPI</span><span class="w"> </span><span class="o">*</span><span class="n">pTpAllocWork</span><span class="p">)(</span><span class="n">PTP_WORK</span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="n">PTP_WORK_CALLBACK</span><span class="p">,</span><span class="w"> </span><span class="n">PVOID</span><span class="p">,</span><span class="w"> </span><span class="n">PTP_CALLBACK_ENVIRON</span><span class="p">);</span>
+<span class="k">typedef</span><span class="w"> </span><span class="n">VOID</span><span class="w"> </span><span class="p">(</span><span class="n">NTAPI</span><span class="w"> </span><span class="o">*</span><span class="n">pTpPostWork</span><span class="p">)(</span><span class="n">PTP_WORK</span><span class="p">);</span>
+<span class="k">typedef</span><span class="w"> </span><span class="n">VOID</span><span class="w"> </span><span class="p">(</span><span class="n">NTAPI</span><span class="w"> </span><span class="o">*</span><span class="n">pTpReleaseWork</span><span class="p">)(</span><span class="n">PTP_WORK</span><span class="p">);</span>
+
+<span class="n">pTpAllocWork</span><span class="w"> </span><span class="n">TpAllocWork</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">pTpAllocWork</span><span class="p">)</span><span class="n">GetProcAddress</span><span class="p">(</span><span class="n">GetModuleHandleA</span><span class="p">(</span><span class="s">"ntdll.dll"</span><span class="p">),</span><span class="w"> </span><span class="s">"TpAllocWork"</span><span class="p">);</span>
+<span class="n">pTpPostWork</span><span class="w"> </span><span class="n">TpPostWork</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">pTpPostWork</span><span class="p">)</span><span class="n">GetProcAddress</span><span class="p">(</span><span class="n">GetModuleHandleA</span><span class="p">(</span><span class="s">"ntdll.dll"</span><span class="p">),</span><span class="w"> </span><span class="s">"TpPostWork"</span><span class="p">);</span>
+<span class="n">pTpReleaseWork</span><span class="w"> </span><span class="n">TpReleaseWork</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">pTpReleaseWork</span><span class="p">)</span><span class="n">GetProcAddress</span><span class="p">(</span><span class="n">GetModuleHandleA</span><span class="p">(</span><span class="s">"ntdll.dll"</span><span class="p">),</span><span class="w"> </span><span class="s">"TpReleaseWork"</span><span class="p">);</span>
+
+<span class="c1">// 2. Define callback (this is what you want to execute)</span>
+<span class="n">VOID</span><span class="w"> </span><span class="n">CALLBACK</span><span class="w"> </span><span class="n">WorkCallback</span><span class="p">(</span><span class="n">PTP_CALLBACK_INSTANCE</span><span class="w"> </span><span class="n">Instance</span><span class="p">,</span><span class="w"> </span><span class="n">PVOID</span><span class="w"> </span><span class="n">Context</span><span class="p">,</span><span class="w"> </span><span class="n">PTP_WORK</span><span class="w"> </span><span class="n">Work</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="c1">// Your API calls here</span>
+<span class="w">    </span><span class="c1">// The call stack will show:</span>
+<span class="w">    </span><span class="c1">//   YourFunction</span>
+<span class="w">    </span><span class="c1">//     ← ntdll.dll!TppWorkerThread</span>
+<span class="w">    </span><span class="c1">//       ← kernel32.dll!BaseThreadInitThunk</span>
+<span class="w">    </span><span class="c1">//         ← ntdll.dll!RtlUserThreadStart</span>
+<span class="w">    </span><span class="c1">// All legitimate return addresses!</span>
+
+<span class="w">    </span><span class="n">NtAllocateVirtualMemory</span><span class="p">(...);</span>
+<span class="p">}</span>
+
+<span class="c1">// 3. Queue and execute</span>
+<span class="n">PTP_WORK</span><span class="w"> </span><span class="n">work</span><span class="p">;</span>
+<span class="n">TpAllocWork</span><span class="p">(</span><span class="o">&amp;</span><span class="n">work</span><span class="p">,</span><span class="w"> </span><span class="n">WorkCallback</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="n">TpPostWork</span><span class="p">(</span><span class="n">work</span><span class="p">);</span>
+<span class="n">WaitForSingleObject</span><span class="p">(</span><span class="n">GetCurrentThread</span><span class="p">(),</span><span class="w"> </span><span class="mi">1000</span><span class="p">);</span><span class="w">  </span><span class="c1">// wait for callback</span>
+<span class="n">TpReleaseWork</span><span class="p">(</span><span class="n">work</span><span class="p">);</span>
+</code></pre></div>
+
+<p><strong>Why this works:</strong>
+The thread pool callback runs on a system-managed worker thread. The call stack naturally contains <code>ntdll!TppWorkerThread</code> → <code>kernel32!BaseThreadInitThunk</code> - perfectly legitimate. The EDR sees a normal thread pool callback, not shellcode.</p>
+<p><strong>Limitation:</strong> Your callback address still needs to be in a legitimate module or at least in backed memory. If the callback function is in unbacked memory, the first frame in the stack is still suspicious.</p>
+<h3 id="timer-callbacks-createtimerqueuetimer">Timer Callbacks (CreateTimerQueueTimer)</h3>
+<p>Similar to thread pool abuse - execute code via a timer callback:</p>
+<div class="highlight"><pre><span></span><code><span class="n">VOID</span><span class="w"> </span><span class="n">CALLBACK</span><span class="w"> </span><span class="n">TimerCallback</span><span class="p">(</span><span class="n">PVOID</span><span class="w"> </span><span class="n">Parameter</span><span class="p">,</span><span class="w"> </span><span class="n">BOOLEAN</span><span class="w"> </span><span class="n">TimerOrWaitFired</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="c1">// This runs from a system thread pool thread</span>
+<span class="w">    </span><span class="c1">// Clean call stack:</span>
+<span class="w">    </span><span class="c1">//   TimerCallback</span>
+<span class="w">    </span><span class="c1">//     ← ntdll.dll!RtlpTpTimerCallback</span>
+<span class="w">    </span><span class="c1">//       ← ntdll.dll!TppTimerpExecuteCallback</span>
+<span class="w">    </span><span class="c1">//         ← ntdll.dll!TppWorkerThread</span>
+<span class="w">    </span><span class="c1">//           ← kernel32.dll!BaseThreadInitThunk</span>
+
+<span class="w">    </span><span class="c1">// Your malicious operations here</span>
+<span class="w">    </span><span class="n">VirtualAlloc</span><span class="p">(...);</span>
+<span class="w">    </span><span class="c1">// ...</span>
+<span class="p">}</span>
+
+<span class="c1">// Schedule immediate execution</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hTimer</span><span class="p">;</span>
+<span class="n">CreateTimerQueueTimer</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hTimer</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">TimerCallback</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span>
+<span class="w">                      </span><span class="mi">0</span><span class="p">,</span><span class="w">      </span><span class="c1">// due time: 0 = immediate</span>
+<span class="w">                      </span><span class="mi">0</span><span class="p">,</span><span class="w">      </span><span class="c1">// period: 0 = one-shot</span>
+<span class="w">                      </span><span class="n">WT_EXECUTEINTIMERTHREAD</span><span class="p">);</span>
+</code></pre></div>
+
+<h3 id="silentmoonwalk">SilentMoonwalk</h3>
+<p>An open-source technique that uses <code>RtlVirtualUnwind</code> data from legitimate modules to construct valid synthetic stack frames.</p>
+<p><strong>Core idea:</strong></p>
+<ol>
+<li>Scan <code>.pdata</code> sections of loaded modules to find functions with known frame layouts</li>
+<li>Build fake stack frames that match those layouts exactly</li>
+<li>Chain them together so <code>RtlVirtualUnwind</code> follows the fake chain and sees valid frames at every step</li>
+</ol>
+<div class="highlight"><pre><span></span><code>Before SilentMoonwalk:
+  Stack: [shellcode_addr] → DETECTED
+
+After SilentMoonwalk:
+  Stack: [ntdll!RtlpTpWorkCallback + 0x120]
+       → [kernel32!BaseThreadInitThunk + 0x14]
+       → [ntdll!RtlUserThreadStart + 0x21]
+
+  Each address has a valid RUNTIME_FUNCTION entry
+  Each frame size matches what .pdata says
+  RtlVirtualUnwind walks cleanly through every frame
+</code></pre></div>
+
+<p>The technical challenge is ensuring that:</p>
+<ul>
+<li>Frame sizes are correct (the gap between each saved RBP matches the function's stack frame)</li>
+<li>The RBP chain is coherent</li>
+<li>Each return address has a valid <code>RUNTIME_FUNCTION</code> entry in <code>.pdata</code></li>
+<li>The instruction at each return address makes sense contextually</li>
+</ul>
+<h3 id="stack-desync">Stack Desync</h3>
+<p>Instead of building the entire fake stack before the call, modify the stack just before and after the syscall:</p>
+<div class="highlight"><pre><span></span><code>Normal:
+  1. Set up arguments
+  2. CALL NtAllocateVirtualMemory (pushes return address to stack)
+  3. Function runs, returns to our code
+
+Stack Desync:
+  1. Set up arguments
+  2. Push a FAKE return address (pointing into kernel32)
+  3. JMP to the syscall stub (not CALL - no real return address pushed)
+  4. Syscall sees fake return address on top of stack
+  5. When the function returns, it goes to kernel32 (the fake address)
+  6. kernel32 gadget (a RET) pops the next address - which we also control
+  7. Eventually returns to our real code
+</code></pre></div>
+
+<div class="highlight"><pre><span></span><code><span class="c1">; Example: desync the stack for NtAllocateVirtualMemory</span>
+
+<span class="c1">; Save our real return address somewhere safe</span>
+<span class="nf">lea</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="no">rip</span><span class="w"> </span><span class="err">+</span><span class="w"> </span><span class="no">after_call</span><span class="p">]</span>
+<span class="nf">mov</span><span class="w"> </span><span class="p">[</span><span class="no">rbp</span><span class="w"> </span><span class="p">-</span><span class="w"> </span><span class="mi">0x10</span><span class="p">],</span><span class="w"> </span><span class="no">rax</span><span class="w">          </span><span class="c1">; save real return to a local variable</span>
+
+<span class="c1">; Push fake return address</span>
+<span class="nf">lea</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="no">kernel32_base</span><span class="w"> </span><span class="err">+</span><span class="w"> </span><span class="no">gadget_offset</span><span class="p">]</span><span class="w">  </span><span class="c1">; legitimate address</span>
+<span class="nf">push</span><span class="w"> </span><span class="no">rax</span>
+
+<span class="c1">; Push another fake frame for the next level</span>
+<span class="nf">lea</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="no">ntdll_base</span><span class="w"> </span><span class="err">+</span><span class="w"> </span><span class="no">gadget2_offset</span><span class="p">]</span>
+<span class="nf">push</span><span class="w"> </span><span class="no">rax</span>
+
+<span class="c1">; Set up syscall arguments</span>
+<span class="nf">mov</span><span class="w"> </span><span class="no">r10</span><span class="p">,</span><span class="w"> </span><span class="no">rcx</span>
+<span class="nf">mov</span><span class="w"> </span><span class="no">eax</span><span class="p">,</span><span class="w"> </span><span class="no">SSN_NtAllocateVirtualMemory</span>
+
+<span class="c1">; JMP to syscall instruction (not CALL)</span>
+<span class="nf">jmp</span><span class="w"> </span><span class="no">qword</span><span class="w"> </span><span class="no">ptr</span><span class="w"> </span><span class="p">[</span><span class="no">ntdll_syscall_addr</span><span class="p">]</span>
+
+<span class="c1">; ... control eventually returns here via the gadget chain ...</span>
+<span class="nl">after_call:</span>
+<span class="w">  </span><span class="c1">; continue execution</span>
+</code></pre></div>
+
+<h3 id="rop-style-call-stack-construction">ROP-Style Call Stack Construction</h3>
+<p>Build the entire API call using Return-Oriented Programming gadgets from legitimate modules:</p>
+<div class="highlight"><pre><span></span><code>Instead of:
+  Your code → CALL NtAllocateVirtualMemory
+
+Do:
+  Your code → ROP chain through kernel32/ntdll gadgets → NtAllocateVirtualMemory
+
+The entire execution path goes through legitimate module addresses.
+No single frame in the stack points to your code.
+</code></pre></div>
+
+<p>This is the most complex but most thorough approach. The entire call chain consists of addresses inside signed, backed modules.</p>
+<p><strong>Challenges:</strong></p>
+<ul>
+<li>Finding suitable gadgets (instruction sequences ending in RET)</li>
+<li>Setting up arguments through gadgets instead of direct register manipulation</li>
+<li>Maintaining stack alignment (x64 requires 16-byte aligned RSP before CALL)</li>
+<li>Dealing with ASLR (gadget addresses change per boot)</li>
+</ul>
+<h2 id="detection-of-call-stack-spoofing">Detection of Call Stack Spoofing</h2>
+<h3 id="frame-validation">Frame validation</h3>
+<p>EDRs can validate that each return address has a corresponding <code>CALL</code> instruction immediately before it:</p>
+<div class="highlight"><pre><span></span><code>Legitimate:
+  call NtAllocateVirtualMemory   ; at kernel32 + 0x1A3EB
+  ; next instruction at kernel32 + 0x1A3F0
+  ; return address = kernel32 + 0x1A3F0
+  ; 5 bytes before (0x1A3EB): E8 XX XX XX XX (CALL opcode) ✓
+
+Spoofed:
+  ; return address = kernel32 + 0x5000 (a RET gadget)
+  ; 5 bytes before (0x4FFB): random instructions, not a CALL ✗
+</code></pre></div>
+
+<p><strong>Counter:</strong> Choose gadget addresses that are preceded by a CALL instruction. In large modules, many RET instructions follow a CALL chain - scan for addresses where <code>[addr - 5]</code> starts with <code>E8</code> (relative CALL) or <code>FF 15</code> (indirect CALL through IAT).</p>
+<h3 id="unwind-consistency-checks">Unwind consistency checks</h3>
+<p>The EDR verifies that the frame sizes implied by RBP values match the <code>.pdata</code> unwind info:</p>
+<div class="highlight"><pre><span></span><code>.pdata says: function at kernel32+0x1A300 has frame size 0x40
+Stack shows: RBP delta between frames = 0x38  ✗ mismatch → spoofed
+</code></pre></div>
+
+<p><strong>Counter:</strong> SilentMoonwalk addresses this by reading <code>.pdata</code> and constructing frames with exactly the right sizes.</p>
+<h3 id="thread-start-address-validation">Thread start address validation</h3>
+<p>The bottom of every stack should trace back to a legitimate thread start routine (<code>RtlUserThreadStart</code>, <code>BaseThreadInitThunk</code>). If the stack walk ends at an unusual address, it's suspicious.</p>
+<p><strong>Counter:</strong> Thread pool abuse naturally provides a legitimate thread start.</p>
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>Call stack analysis is the EDR's answer to direct/indirect syscalls - it looks at WHERE the call came from, not HOW it was made</li>
+<li>Each return address is validated against loaded modules, their <code>.pdata</code> sections, and preceding CALL instructions</li>
+<li>Thread pool abuse (TpAllocWork, timers) provides the cleanest call stacks because callbacks run on system-managed threads</li>
+<li>SilentMoonwalk constructs synthetic frames using real <code>.pdata</code> entries for complete stack coherence</li>
+<li>Simple spoofing (pushing fake addresses) fails against <code>.pdata</code>-based unwinding - frame sizes must match</li>
+<li>ROP-style approaches are the most thorough but most complex</li>
+<li>Combining module stomping (code runs from a real module's address) with call stack spoofing is the most complete evasion of stack-based detection</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="15-unhooking.html"><span class="dir">&#8592; Previous</span><span class="ttl">Unhooking Techniques</span></a><a class="next" href="17-sleep-obfuscation.html"><span class="dir">Next &#8594;</span><span class="ttl">Sleep Obfuscation</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#why-the-call-stack-matters" class="h2">Why the Call Stack Matters</a>
+<a href="#a-legitimate-call-stack" class="h3">A legitimate call stack</a>
+<a href="#a-suspicious-call-stack-from-shellcode" class="h3">A suspicious call stack (from shellcode)</a>
+<a href="#a-suspicious-call-stack-direct-syscall-from-a-loader" class="h3">A suspicious call stack (direct syscall from a loader)</a>
+<a href="#how-edrs-walk-the-stack" class="h2">How EDRs Walk the Stack</a>
+<a href="#rbp-based-stack-walking" class="h3">RBP-based stack walking</a>
+<a href="#rtlvirtualunwind-based-stack-walking" class="h3">RtlVirtualUnwind-based stack walking</a>
+<a href="#what-edr-checks-at-each-frame" class="h3">What EDR checks at each frame</a>
+<a href="#spoofing-techniques" class="h2">Spoofing Techniques</a>
+<a href="#synthetic-stack-frames" class="h3">Synthetic Stack Frames</a>
+<a href="#the-problem-with-simple-spoofing" class="h3">The problem with simple spoofing</a>
+<a href="#thread-pool-abuse" class="h3">Thread Pool Abuse</a>
+<a href="#timer-callbacks-createtimerqueuetimer" class="h3">Timer Callbacks (CreateTimerQueueTimer)</a>
+<a href="#silentmoonwalk" class="h3">SilentMoonwalk</a>
+<a href="#stack-desync" class="h3">Stack Desync</a>
+<a href="#rop-style-call-stack-construction" class="h3">ROP-Style Call Stack Construction</a>
+<a href="#detection-of-call-stack-spoofing" class="h2">Detection of Call Stack Spoofing</a>
+<a href="#frame-validation" class="h3">Frame validation</a>
+<a href="#unwind-consistency-checks" class="h3">Unwind consistency checks</a>
+<a href="#thread-start-address-validation" class="h3">Thread start address validation</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

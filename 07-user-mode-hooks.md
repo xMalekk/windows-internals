@@ -1,4 +1,4 @@
-# 07 — User-Mode Hooking
+# 07 - User-Mode Hooking
 
 User-mode hooking is the primary mechanism EDRs use to monitor API calls. Understanding how hooks work is essential for understanding how to bypass them.
 
@@ -100,7 +100,7 @@ if (funcAddr[0] == 0x4C && funcAddr[1] == 0x8B && funcAddr[2] == 0xD1) {
 
 **Relative JMP (5 bytes):**
 ```asm
-E9 XX XX XX XX    ; jmp rel32 — can reach ±2GB from hook location
+E9 XX XX XX XX    ; jmp rel32 - can reach ±2GB from hook location
 ```
 
 **Absolute JMP via register (12 bytes):**
@@ -119,7 +119,7 @@ C3                                ; ret (pops address and jumps)
 
 **INT 3 breakpoint (1 byte):**
 ```asm
-CC    ; int 3 — triggers exception, EDR catches it in the exception handler
+CC    ; int 3 - triggers exception, EDR catches it in the exception handler
 ```
 Stealthier because it only overwrites one byte, but slower due to exception handling overhead.
 
@@ -135,7 +135,7 @@ Hooked IAT:
   [CreateFileA] → 0x7FFA99001000  (EDR handler address)
 ```
 
-**Advantages:** Doesn't modify code — the function itself is untouched.
+**Advantages:** Doesn't modify code - the function itself is untouched.
 
 **Disadvantages:** Only catches calls made through the IAT. Direct calls to the function address bypass the hook:
 
@@ -167,42 +167,42 @@ Now when anyone calls `GetProcAddress(kernel32, "CreateFileA")`, they get the ED
 
 ## What EDRs Typically Hook
 
-Not every function is hooked — that would destroy performance. Each EDR has a different hook list, but common targets:
+Not every function is hooked - that would destroy performance. Each EDR has a different hook list, but common targets:
 
 ### High-Priority (Almost Always Hooked)
 
 ```
-NtAllocateVirtualMemory    — memory allocation
-NtProtectVirtualMemory     — memory permission changes
-NtWriteVirtualMemory       — writing to another process
-NtCreateThreadEx           — thread creation
-NtOpenProcess              — getting process handles
-NtMapViewOfSection         — section mapping (injection)
-NtCreateSection            — section creation
-NtQueueApcThreadEx         — APC injection
+NtAllocateVirtualMemory    - memory allocation
+NtProtectVirtualMemory     - memory permission changes
+NtWriteVirtualMemory       - writing to another process
+NtCreateThreadEx           - thread creation
+NtOpenProcess              - getting process handles
+NtMapViewOfSection         - section mapping (injection)
+NtCreateSection            - section creation
+NtQueueApcThreadEx         - APC injection
 ```
 
 ### Medium-Priority (Often Hooked)
 
 ```
-NtSetContextThread         — thread hijacking
-NtSuspendThread            — thread manipulation
-NtResumeThread             — thread manipulation
-NtCreateFile               — file operations
-NtReadVirtualMemory        — reading another process (credential dumping)
-NtOpenThread               — thread handle access
-LdrLoadDll                 — DLL loading
+NtSetContextThread         - thread hijacking
+NtSuspendThread            - thread manipulation
+NtResumeThread             - thread manipulation
+NtCreateFile               - file operations
+NtReadVirtualMemory        - reading another process (credential dumping)
+NtOpenThread               - thread handle access
+LdrLoadDll                 - DLL loading
 ```
 
 ### Varies by EDR
 
 ```
-NtCreateUserProcess        — process creation
-NtSetInformationThread     — hiding threads from debugger
-NtQuerySystemInformation   — process enumeration
-NtDeviceIoControlFile      — device I/O (driver communication)
-RtlCreateUserThread        — alternative thread creation
-NtCreateProcessEx          — alternative process creation
+NtCreateUserProcess        - process creation
+NtSetInformationThread     - hiding threads from debugger
+NtQuerySystemInformation   - process enumeration
+NtDeviceIoControlFile      - device I/O (driver communication)
+RtlCreateUserThread        - alternative thread creation
+NtCreateProcessEx          - alternative process creation
 ```
 
 ## Identifying Which Functions Are Hooked
@@ -241,7 +241,7 @@ void EnumerateHooks() {
             }
             // Check if it starts with mov r10, rcx (clean syscall stub)
             else if (func[0] == 0x4C && func[1] == 0x8B && func[2] == 0xD1) {
-                // Clean — not hooked
+                // Clean - not hooked
             }
         }
     }
@@ -274,12 +274,7 @@ How the EDR installs hooks when a new process starts:
 
 There's a window between process creation and hook installation where no hooks are active:
 
-```
-Process creation ─── EDR DLL loaded ─── Hooks installed ─── Normal execution
-                 ↑                                      ↑
-            No hooks here                          Hooks active
-            (Early Bird injection)
-```
+<div class="diagram"><div class="diagram-cap">The pre-hook window (exploited by Early Bird injection)</div><div class="flow"><div class="node">Process creation</div><span class="arr">&#8594;</span><div class="node">EDR DLL loaded</div><span class="arr">&#8594;</span><div class="node hl">Hooks installed</div><span class="arr">&#8594;</span><div class="node">Normal execution</div></div><p style="font-size:13px;color:var(--muted);margin-top:8px">No hooks are active between process creation and hook installation - the window Early Bird injection abuses.</p></div>
 
 **Early Bird injection** exploits this by queuing an APC that runs before the EDR's APC:
 
@@ -290,7 +285,7 @@ CreateProcess("svchost.exe", ..., CREATE_SUSPENDED, ...);
 // Queue APC IMMEDIATELY (before EDR gets a chance)
 QueueUserAPC(shellcode_addr, hThread, 0);
 
-// Resume — APC runs before EDR hooks are installed
+// Resume - APC runs before EDR hooks are installed
 ResumeThread(hThread);
 ```
 
@@ -303,11 +298,11 @@ Modern EDRs mitigate this by hooking from the kernel driver before the first use
 1. Inline hooks replace the first bytes of a function with a JMP to the EDR handler
 2. The trampoline preserves the original bytes so the real function can still execute
 3. Hooks can be detected by checking if functions start with JMP instructions instead of `mov r10, rcx`
-4. IAT hooks only catch calls through the import table — direct calls bypass them
+4. IAT hooks only catch calls through the import table - direct calls bypass them
 5. EDRs focus hooks on high-value functions: memory allocation, protection changes, thread creation, process access
-6. There's a race condition between process creation and hook installation — Early Bird injection exploits this
+6. There's a race condition between process creation and hook installation - Early Bird injection exploits this
 7. Understanding what's hooked and what isn't guides which evasion techniques to use
 
 ---
 
-[← Previous: 06 — EDR Architecture](06-edr-architecture.md) | [Next: 08 — Kernel-Mode Defenses →](08-kernel-defenses.md)
+[← Previous: 06 - EDR Architecture](06-edr-architecture.md) | [Next: 08 - Kernel-Mode Defenses →](08-kernel-defenses.md)

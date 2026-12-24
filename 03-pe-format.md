@@ -1,41 +1,18 @@
-# 03 — The PE Format
+# 03 - The PE Format
 
 The Portable Executable (PE) format is the file format for executables (.exe), DLLs (.dll), drivers (.sys), and more on Windows. Understanding it is essential for injection, shellcode, and exploit development.
 
 ## High-Level Structure
 
-```
-┌────────────────────────┐
-│ DOS Header             │ Legacy compatibility, contains "MZ" magic
-│ DOS Stub               │ "This program cannot be run in DOS mode"
-├────────────────────────┤
-│ PE Signature           │ "PE\0\0" (0x50450000)
-├────────────────────────┤
-│ File Header (COFF)     │ Machine type, number of sections, timestamp
-├────────────────────────┤
-│ Optional Header        │ Entry point, image base, subsystem, data directories
-│   └── Data Directories │ Imports, exports, relocations, TLS, debug, etc.
-├────────────────────────┤
-│ Section Table          │ Array of section headers describing each section
-╠════════════════════════╣
-│ .text                  │ Executable code
-│ .rdata                 │ Read-only data (imports, strings, constants)
-│ .data                  │ Initialized global/static data (read-write)
-│ .bss                   │ Uninitialized data
-│ .rsrc                  │ Resources (icons, manifests, version info)
-│ .reloc                 │ Relocation table (for ASLR)
-│ .edata                 │ Export table (in DLLs)
-│ .idata                 │ Import table
-└────────────────────────┘
-```
+<div class="diagram"><div class="diagram-cap">PE file structure - headers, then sections</div><div class="stack"><div class="layer"><span class="lt">DOS Header</span><span class="ls">legacy MZ magic</span></div><div class="layer"><span class="lt">DOS Stub</span><span class="ls">"cannot be run in DOS mode"</span></div><div class="layer"><span class="lt">PE Signature</span><span class="ls">PE\0\0 (0x50450000)</span></div><div class="layer"><span class="lt">File Header (COFF)</span><span class="ls">machine type, section count, timestamp</span></div><div class="layer"><span class="lt">Optional Header</span><span class="ls">entry point, image base, subsystem, data directories</span></div><div class="layer"><span class="lt">Section Table</span><span class="ls">array of section headers</span></div><div class="boundary">&#9650; Headers &nbsp;&middot;&nbsp; Sections &#9660;</div><div class="layer accent"><span class="lt">.text</span><span class="ls">executable code</span></div><div class="layer"><span class="lt">.rdata</span><span class="ls">read-only data: imports, strings, constants</span></div><div class="layer"><span class="lt">.data</span><span class="ls">initialised read-write globals</span></div><div class="layer"><span class="lt">.bss</span><span class="ls">uninitialised data</span></div><div class="layer"><span class="lt">.rsrc</span><span class="ls">resources: icons, manifests, version info</span></div><div class="layer"><span class="lt">.reloc</span><span class="ls">relocation table (for ASLR)</span></div><div class="layer"><span class="lt">.edata / .idata</span><span class="ls">export / import tables</span></div></div></div>
 
 ## DOS Header
 
 ```c
 typedef struct _IMAGE_DOS_HEADER {
-    WORD e_magic;          // 0x5A4D ("MZ") — magic number
+    WORD e_magic;          // 0x5A4D ("MZ") - magic number
     // ... 29 legacy fields ...
-    LONG e_lfanew;         // Offset to PE signature — THIS IS THE IMPORTANT ONE
+    LONG e_lfanew;         // Offset to PE signature - THIS IS THE IMPORTANT ONE
 } IMAGE_DOS_HEADER;
 ```
 
@@ -69,8 +46,8 @@ typedef struct _IMAGE_FILE_HEADER {
 ```
 
 `Characteristics` flags tell you what kind of PE this is:
-- `IMAGE_FILE_DLL` (0x2000) — it's a DLL
-- `IMAGE_FILE_EXECUTABLE_IMAGE` (0x0002) — it's executable
+- `IMAGE_FILE_DLL` (0x2000) - it's a DLL
+- `IMAGE_FILE_EXECUTABLE_IMAGE` (0x0002) - it's executable
 
 ## Optional Header
 
@@ -103,24 +80,24 @@ typedef struct _IMAGE_OPTIONAL_HEADER64 {
 
 ### Key Fields
 
-**AddressOfEntryPoint** — the RVA (Relative Virtual Address) where execution starts. For an EXE, this is `main()`/`WinMain()`. For a DLL, this is `DllMain()`. In process hollowing, you modify the thread context to point to this after injecting your PE.
+**AddressOfEntryPoint** - the RVA (Relative Virtual Address) where execution starts. For an EXE, this is `main()`/`WinMain()`. For a DLL, this is `DllMain()`. In process hollowing, you modify the thread context to point to this after injecting your PE.
 
-**ImageBase** — the preferred address where the PE wants to be loaded. With ASLR, it's usually loaded elsewhere, and relocations fix up the addresses.
+**ImageBase** - the preferred address where the PE wants to be loaded. With ASLR, it's usually loaded elsewhere, and relocations fix up the addresses.
 
-**DllCharacteristics** — security flags:
-- `IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE` (0x0040) — ASLR enabled
-- `IMAGE_DLLCHARACTERISTICS_NX_COMPAT` (0x0100) — DEP/NX enabled
-- `IMAGE_DLLCHARACTERISTICS_NO_SEH` (0x0400) — no SEH (Structured Exception Handling)
-- `IMAGE_DLLCHARACTERISTICS_GUARD_CF` (0x4000) — Control Flow Guard enabled
+**DllCharacteristics** - security flags:
+- `IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE` (0x0040) - ASLR enabled
+- `IMAGE_DLLCHARACTERISTICS_NX_COMPAT` (0x0100) - DEP/NX enabled
+- `IMAGE_DLLCHARACTERISTICS_NO_SEH` (0x0400) - no SEH (Structured Exception Handling)
+- `IMAGE_DLLCHARACTERISTICS_GUARD_CF` (0x4000) - Control Flow Guard enabled
 
 ## RVA vs VA vs File Offset
 
 Three different ways to reference locations in a PE:
 
 ```
-File Offset — position in the file on disk
-RVA (Relative Virtual Address) — offset from the image base when loaded in memory
-VA (Virtual Address) — ImageBase + RVA = actual address in memory
+File Offset - position in the file on disk
+RVA (Relative Virtual Address) - offset from the image base when loaded in memory
+VA (Virtual Address) - ImageBase + RVA = actual address in memory
 
 Example:
   ImageBase = 0x7FF6F0000000
@@ -178,7 +155,7 @@ for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
     if (memcmp(section[i].Name, ".text", 5) == 0) {
         void *text_addr = (void*)((BYTE*)module_base + section[i].VirtualAddress);
         DWORD text_size = section[i].Misc.VirtualSize;
-        // Found it — this is where code lives
+        // Found it - this is where code lives
         // Module stomping overwrites this region
         break;
     }
@@ -189,21 +166,9 @@ for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
 
 The import table lists all functions the PE needs from external DLLs. When the Windows loader loads the PE, it resolves these imports by filling in the actual addresses.
 
-```
-Import Directory (from DataDirectory[1]):
-  ├── kernel32.dll
-  │     ├── CreateFileA
-  │     ├── ReadFile
-  │     └── CloseHandle
-  ├── user32.dll
-  │     ├── MessageBoxA
-  │     └── GetWindowTextA
-  └── ws2_32.dll
-        ├── socket
-        └── connect
-```
+<div class="diagram"><div class="diagram-cap">Import directory - what a PE pulls from other DLLs</div><ul class="tree"><li><span class="t">kernel32.dll</span><ul><li><span class="t">CreateFileA</span></li><li><span class="t">ReadFile</span></li><li><span class="t">CloseHandle</span></li></ul></li><li><span class="t">user32.dll</span><ul><li><span class="t">MessageBoxA</span></li><li><span class="t">GetWindowTextA</span></li></ul></li><li><span class="t">ws2_32.dll</span><ul><li><span class="t">socket</span></li><li><span class="t">connect</span></li></ul></li></ul></div>
 
-### The IAT — Import Address Table
+### The IAT - Import Address Table
 
 The IAT is an array of function pointers. Before loading, it contains hints/names. After loading, the loader overwrites each entry with the actual function address.
 
@@ -236,7 +201,7 @@ Hooked IAT:
   CreateFileA → 0x7FFA99001000 (EDR's handler)
 ```
 
-Now every call to `CreateFileA` goes through the EDR. This is less common than inline hooking (patching the function itself) because IAT hooks only affect calls made through the import table — direct calls to the function address bypass them.
+Now every call to `CreateFileA` goes through the EDR. This is less common than inline hooking (patching the function itself) because IAT hooks only affect calls made through the import table - direct calls to the function address bypass them.
 
 ## Export Table
 
@@ -277,7 +242,7 @@ FARPROC ManualGetProcAddress(HMODULE hModule, const char *funcName) {
 }
 ```
 
-This is how shellcode bootstraps itself — walk PEB to find kernel32, parse its export table to find `LoadLibrary` and `GetProcAddress`, then use those to load any other DLL/function needed.
+This is how shellcode bootstraps itself - walk PEB to find kernel32, parse its export table to find `LoadLibrary` and `GetProcAddress`, then use those to load any other DLL/function needed.
 
 ## Relocations
 
@@ -297,14 +262,14 @@ After relocation:
 
 The `.reloc` section contains a table of all locations in the PE that need this fixup. Without relocations, ASLR can't work (the PE must be loaded at its preferred address).
 
-**Why this matters for shellcode:** Position-independent code (PIC) avoids absolute addresses entirely, using only relative addressing. This way it works regardless of where in memory it's placed — no relocations needed.
+**Why this matters for shellcode:** Position-independent code (PIC) avoids absolute addresses entirely, using only relative addressing. This way it works regardless of where in memory it's placed - no relocations needed.
 
 ## TLS Callbacks
 
-Thread Local Storage (TLS) callbacks are functions that execute **before the entry point** — before `main()` or `DllMain()` runs.
+Thread Local Storage (TLS) callbacks are functions that execute **before the entry point** - before `main()` or `DllMain()` runs.
 
 ```c
-// TLS callback — runs before main
+// TLS callback - runs before main
 void NTAPI TlsCallback(PVOID DllHandle, DWORD dwReason, PVOID Reserved) {
     if (dwReason == DLL_PROCESS_ATTACH) {
         // This runs BEFORE main()
@@ -350,14 +315,14 @@ void ParsePE(BYTE *base) {
 
 ## Key Takeaways
 
-1. The PE format is the foundation — injection, hooking, stomping, and exploitation all require PE parsing
-2. `e_lfanew` in the DOS header points to the PE headers — your starting point for parsing
-3. The .text section contains code — module stomping overwrites this
-4. The IAT holds import addresses — IAT hooking redirects API calls
-5. The export table lists available functions — shellcode manually parses this to find `GetProcAddress`
-6. Relocations enable ASLR — they fix up absolute addresses when the PE loads at a different base
-7. TLS callbacks run before the entry point — used by malware for anti-analysis
+1. The PE format is the foundation - injection, hooking, stomping, and exploitation all require PE parsing
+2. `e_lfanew` in the DOS header points to the PE headers - your starting point for parsing
+3. The .text section contains code - module stomping overwrites this
+4. The IAT holds import addresses - IAT hooking redirects API calls
+5. The export table lists available functions - shellcode manually parses this to find `GetProcAddress`
+6. Relocations enable ASLR - they fix up absolute addresses when the PE loads at a different base
+7. TLS callbacks run before the entry point - used by malware for anti-analysis
 
 ---
 
-[← Previous: 02 — Processes, Threads & Memory](02-processes-threads-memory.md) | [Next: 04 — DLLs & The Loader →](04-dlls-and-loading.md)
+[← Previous: 02 - Processes, Threads & Memory](02-processes-threads-memory.md) | [Next: 04 - DLLs & The Loader →](04-dlls-and-loading.md)

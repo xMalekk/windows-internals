@@ -1,53 +1,26 @@
-# 09 — ETW (Event Tracing for Windows)
+# 09 - ETW (Event Tracing for Windows)
 
 ETW is a high-performance tracing system built into the Windows kernel. It generates events about nearly everything happening on the system. EDRs consume these events for detection and telemetry.
 
 ## Architecture
 
-```
-┌──────────────────────┐   ┌──────────────────────┐
-│    ETW Providers      │   │    ETW Providers      │
-│  (generate events)    │   │  (kernel-mode)        │
-│                       │   │                       │
-│ PowerShell provider   │   │ Kernel Logger         │
-│ .NET Runtime provider │   │ File I/O provider     │
-│ WinINet provider      │   │ Network provider      │
-│ Security Auditing     │   │ Process provider      │
-└────────┬──────────────┘   └────────┬──────────────┘
-         │                           │
-         ▼                           ▼
-┌─────────────────────────────────────────────────┐
-│              ETW Session (Trace Session)          │
-│  Buffers events and delivers them to consumers   │
-└────────────────────────┬────────────────────────┘
-                         │
-                         ▼
-┌─────────────────────────────────────────────────┐
-│              ETW Consumers                       │
-│  (process events)                                │
-│                                                  │
-│  EDR agent                                       │
-│  Event Log service (writes to .evtx)             │
-│  Performance Monitor                             │
-│  Threat Intelligence tools                       │
-└─────────────────────────────────────────────────┘
-```
+<div class="diagram"><div class="diagram-cap">ETW architecture - providers, session, consumers</div><div class="flow down"><div class="node">ETW Providers <span class="ns">user + kernel mode</span><ul><li>PowerShell, .NET runtime, WinINet</li><li>Security Auditing</li><li>Kernel Logger, File I/O, Network, Process</li></ul></div><span class="arr">&#9660;</span><div class="node">ETW Session<span class="ns">buffers events and delivers them to consumers</span></div><span class="arr">&#9660;</span><div class="node hl">ETW Consumers <ul><li>EDR agent</li><li>Event Log service (writes .evtx)</li><li>Performance Monitor</li><li>Threat-Intelligence tools</li></ul></div></div></div>
 
 ### Providers
 
 Providers are components that generate events. There are hundreds of them built into Windows:
 
 ```
-Microsoft-Windows-Kernel-Process     — process/thread lifecycle
-Microsoft-Windows-Kernel-File        — file operations
-Microsoft-Windows-Kernel-Network     — network connections
-Microsoft-Windows-Kernel-Registry    — registry operations
-Microsoft-Windows-DotNETRuntime      — .NET CLR events (Assembly.Load!)
-Microsoft-Windows-PowerShell         — PowerShell script execution
-Microsoft-Windows-WinINet            — HTTP requests
-Microsoft-Windows-DNS-Client         — DNS queries
-Microsoft-Windows-Security-Auditing  — security events (logon, access)
-Microsoft-Windows-Threat-Intelligence — sensitive API calls
+Microsoft-Windows-Kernel-Process     - process/thread lifecycle
+Microsoft-Windows-Kernel-File        - file operations
+Microsoft-Windows-Kernel-Network     - network connections
+Microsoft-Windows-Kernel-Registry    - registry operations
+Microsoft-Windows-DotNETRuntime      - .NET CLR events (Assembly.Load!)
+Microsoft-Windows-PowerShell         - PowerShell script execution
+Microsoft-Windows-WinINet            - HTTP requests
+Microsoft-Windows-DNS-Client         - DNS queries
+Microsoft-Windows-Security-Auditing  - security events (logon, access)
+Microsoft-Windows-Threat-Intelligence - sensitive API calls
 ```
 
 ### The Threat Intelligence Provider
@@ -66,7 +39,7 @@ Events include:
 
 Only processes with specific permissions (PPL-Antimalware) can subscribe to this provider. Regular user-mode processes can't read these events.
 
-**This is critical:** Even if you patch user-mode ETW functions to prevent event generation, the Threat Intelligence provider generates events from the kernel — no user-mode bypass works.
+**This is critical:** Even if you patch user-mode ETW functions to prevent event generation, the Threat Intelligence provider generates events from the kernel - no user-mode bypass works.
 
 ## How EDRs Use ETW
 
@@ -82,7 +55,7 @@ Data:
   FullyQualifiedAssemblyName: "Rubeus, ..."
 ```
 
-The EDR sees exactly which .NET assembly was loaded — even if it was loaded in memory (no file on disk). This is why simply running SharpHound in memory still gets caught.
+The EDR sees exactly which .NET assembly was loaded - even if it was loaded in memory (no file on disk). This is why simply running SharpHound in memory still gets caught.
 
 ### PowerShell Script Block Logging
 
@@ -155,7 +128,7 @@ VirtualProtect(pNtTraceEvent, 1, PAGE_EXECUTE_READWRITE, &old);
 VirtualProtect(pNtTraceEvent, 1, old, &old);
 ```
 
-Same limitation — only affects user-mode providers in the current process.
+Same limitation - only affects user-mode providers in the current process.
 
 ### Hardware Breakpoint Bypass
 
@@ -180,7 +153,7 @@ LONG CALLBACK ExceptionHandler(EXCEPTION_POINTERS *ep) {
         if (ep->ContextRecord->Rip == (DWORD64)pEtwEventWrite) {
             // Modify return value to STATUS_SUCCESS
             ep->ContextRecord->Rax = 0;
-            // Skip the function — set RIP to return address
+            // Skip the function - set RIP to return address
             ep->ContextRecord->Rip = *(DWORD64*)ep->ContextRecord->Rsp;
             ep->ContextRecord->Rsp += 8;
             return EXCEPTION_CONTINUE_EXECUTION;
@@ -196,34 +169,26 @@ LONG CALLBACK ExceptionHandler(EXCEPTION_POINTERS *ep) {
 
 Even when not being consumed in real-time by EDR, ETW events can be logged to files for post-incident analysis:
 
-```
-Windows Event Log files (.evtx):
-  C:\Windows\System32\winevt\Logs\
-  ├── Security.evtx          — logon events, audit events
-  ├── System.evtx            — driver loads, service changes
-  ├── Application.evtx       — application errors
-  ├── PowerShell-Operational.evtx — PowerShell execution
-  └── Sysmon-Operational.evtx    — Sysmon events (if installed)
-```
+<div class="diagram"><div class="diagram-cap">Windows Event Log files</div><ul class="tree"><li><span class="t">C:\Windows\System32\winevt\Logs\</span><ul><li><span class="t">Security.evtx</span> <span class="d">logon &amp; audit events</span></li><li><span class="t">System.evtx</span> <span class="d">driver loads, service changes</span></li><li><span class="t">Application.evtx</span> <span class="d">application errors</span></li><li><span class="t">PowerShell-Operational.evtx</span> <span class="d">PowerShell execution</span></li><li><span class="t">Sysmon-Operational.evtx</span> <span class="d">Sysmon events, if installed</span></li></ul></li></ul></div>
 
 **Sysmon** (System Monitor by Sysinternals) is an enhanced ETW consumer that logs detailed events to the event log:
 
 ```
-Event ID 1  — Process creation (with command line, hashes)
-Event ID 3  — Network connection
-Event ID 7  — Image loaded (DLL loading)
-Event ID 8  — CreateRemoteThread detected
-Event ID 10 — ProcessAccess (opening handles to processes)
-Event ID 11 — FileCreate
-Event ID 13 — RegistryEvent (value set)
-Event ID 22 — DNSEvent (DNS query)
+Event ID 1  - Process creation (with command line, hashes)
+Event ID 3  - Network connection
+Event ID 7  - Image loaded (DLL loading)
+Event ID 8  - CreateRemoteThread detected
+Event ID 10 - ProcessAccess (opening handles to processes)
+Event ID 11 - FileCreate
+Event ID 13 - RegistryEvent (value set)
+Event ID 22 - DNSEvent (DNS query)
 ```
 
 Sysmon is very popular in SOC/IR environments because it provides EDR-quality visibility through the Windows Event Log.
 
 ## Key ETW Events for Offense Awareness
 
-These are the events your actions generate — know them to understand what the defender sees:
+These are the events your actions generate - know them to understand what the defender sees:
 
 | Your Action | ETW Event Generated |
 |------------|-------------------|
@@ -243,8 +208,8 @@ These are the events your actions generate — know them to understand what the 
 ## Key Takeaways
 
 1. ETW is a kernel-level telemetry system with hundreds of providers generating events
-2. The Threat Intelligence provider monitors security-critical API calls from the kernel — no user-mode bypass works against it
-3. .NET assembly loading and PowerShell script blocks are logged via ETW — even in-memory execution is visible
+2. The Threat Intelligence provider monitors security-critical API calls from the kernel - no user-mode bypass works against it
+3. .NET assembly loading and PowerShell script blocks are logged via ETW - even in-memory execution is visible
 4. Patching `EtwEventWrite` in ntdll blinds user-mode providers in the current process only
 5. Hardware breakpoint-based bypasses avoid memory patching detection
 6. Kernel-mode ETW events and Sysmon provide forensic-grade visibility that persists after the attack
@@ -252,4 +217,4 @@ These are the events your actions generate — know them to understand what the 
 
 ---
 
-[← Previous: 08 — Kernel-Mode Defenses](08-kernel-defenses.md) | [Next: 10 — AMSI & Script-Level Defenses →](10-amsi.md)
+[← Previous: 08 - Kernel-Mode Defenses](08-kernel-defenses.md) | [Next: 10 - AMSI & Script-Level Defenses →](10-amsi.md)

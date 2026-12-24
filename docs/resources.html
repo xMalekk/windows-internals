@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Resources · Malek Abbes</title>
+<meta name="description" content="Books, courses, tools, blogs, and practice labs worth your time.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html" class="active"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="glossary.html">&#8592; Glossary</a><a class="disabled">End &#8594;</a></nav>
+  <span class="kicker">Reference &middot; 9 min read</span>
+  <h1>Resources</h1>
+  <article class="prose">
+<p>Curated list of books, courses, tools, blogs, and practice platforms for learning Windows internals, EDR evasion, and exploit development.</p>
+<hr />
+<h2 id="books">Books</h2>
+<h3 id="windows-internals">Windows Internals</h3>
+<ul>
+<li><strong>Windows Internals, Part 1 &amp; Part 2</strong> (Pavel Yosifovich, Mark Russinovich, et al.) - The definitive reference on how Windows works internally. Dense but essential. Read the sections on processes, memory management, and security mechanisms first.</li>
+<li><strong>Windows Kernel Programming</strong> (Pavel Yosifovich) - Practical guide to writing Windows kernel drivers. Prerequisite for understanding EDR kernel components and BYOVD attacks.</li>
+</ul>
+<h3 id="offensive-security-red-team">Offensive Security / Red Team</h3>
+<ul>
+<li><strong>Red Team Development and Operations</strong> (Joe Vest, James Tubberville) - End-to-end red team operations including infrastructure, C2, tradecraft.</li>
+<li><strong>The Hacker Playbook 3</strong> (Peter Kim) - Practical offensive security with walkthroughs.</li>
+<li><strong>Attacking Network Protocols</strong> (James Forshaw) - Deep dive into network protocol analysis and exploitation.</li>
+</ul>
+<h3 id="exploit-development">Exploit Development</h3>
+<ul>
+<li><strong>Hacking: The Art of Exploitation, 2nd Edition</strong> (Jon Erickson) - Classic introduction to exploitation concepts. Covers stack overflows, format strings, shellcode, networking. Linux-focused but foundational concepts apply to Windows.</li>
+<li><strong>A Guide to Kernel Exploitation</strong> (Enrico Perla, Massimiliano Oldani) - Kernel exploitation across operating systems.</li>
+<li><strong>The Shellcoder's Handbook</strong> (Chris Anley et al.) - Comprehensive reference on writing exploits and shellcode.</li>
+</ul>
+<h3 id="malware-analysis-reverse-engineering">Malware Analysis / Reverse Engineering</h3>
+<ul>
+<li><strong>Practical Malware Analysis</strong> (Michael Sikorski, Andrew Honig) - Learn to analyze malware. Understanding what defenders look for helps you write better evasive code.</li>
+<li><strong>Practical Reverse Engineering</strong> (Bruce Dang et al.) - x86/x64 assembly, Windows kernel data structures, rootkits.</li>
+</ul>
+<hr />
+<h2 id="courses">Courses</h2>
+<h3 id="edr-evasion-malware-development">EDR Evasion / Malware Development</h3>
+<ul>
+<li><strong>Sektor7 - RED TEAM Operator: Malware Development Essentials</strong> - Shellcode loaders, injection, AV evasion. Practical hands-on.</li>
+<li><strong>Sektor7 - RED TEAM Operator: Malware Development Intermediate</strong> - Unhooking, syscalls, module stomping.</li>
+<li><strong>Sektor7 - RED TEAM Operator: Windows Evasion</strong> - Advanced EDR evasion, AMSI bypass, ETW patching.</li>
+<li><strong>MalDev Academy</strong> (maldevacademy.com) - Comprehensive malware development curriculum. Covers payloads, injection, syscalls, IAT camouflage, module stomping, sleep obfuscation. Highly recommended.</li>
+<li><strong>Zero-Point Security - Red Team Ops (CRTO)</strong> - Cobalt Strike-focused red team operations. Covers C2, evasion, Active Directory attacks.</li>
+<li><strong>Zero-Point Security - Red Team Ops II (CRTO II)</strong> - Advanced C2 tradecraft, custom tooling, OPSEC.</li>
+</ul>
+<h3 id="exploit-development_1">Exploit Development</h3>
+<ul>
+<li><strong>OffSec - OSED (EXP-301)</strong> - Windows user-mode exploit development. Stack overflows, SEH, DEP bypass, ASLR bypass, egghunters, custom shellcode. The certification is well-respected.</li>
+<li><strong>OffSec - OSEE (EXP-401)</strong> - Advanced Windows exploitation. Kernel exploits, browser exploitation, advanced ROP. Very challenging.</li>
+<li><strong>Corelan - Exploit Development Training</strong> - Corelan (Peter Van Eeckhoutte) wrote the definitive exploit dev tutorials. The training covers stack overflows through advanced heap and kernel exploitation.</li>
+<li><strong>Pentester Academy - x86/x64 Assembly and Shellcoding</strong> - Learn to write shellcode from scratch.</li>
+</ul>
+<h3 id="offensive-security-certifications">Offensive Security Certifications</h3>
+<ul>
+<li><strong>OSEP (PEN-300)</strong> - Evasion Techniques and Breaching Defenses. Covers AV/EDR evasion, process injection, application whitelisting bypass, C2.</li>
+<li><strong>eWPTX v3 (INE)</strong> - Web application pentesting (advanced). Useful for initial access via web.</li>
+<li><strong>eCPTX (INE)</strong> - Penetration testing extreme. Covers AD, pivoting, advanced exploitation.</li>
+<li><strong>PNPT (TCM Security)</strong> - Practical Network Penetration Tester. Good starting cert.</li>
+<li><strong>CRTP / CRTE (Pentester Academy)</strong> - AD attack and defense. CRTP is the starter, CRTE is advanced.</li>
+</ul>
+<hr />
+<h2 id="tools">Tools</h2>
+<h3 id="debuggers-reverse-engineering">Debuggers &amp; Reverse Engineering</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WinDbg</td>
+<td>Microsoft debugger - best for kernel debugging</td>
+</tr>
+<tr>
+<td>x64dbg</td>
+<td>User-mode debugger with modern GUI</td>
+</tr>
+<tr>
+<td>Ghidra</td>
+<td>Free RE framework (decompiler, disassembler)</td>
+</tr>
+<tr>
+<td>IDA Pro / IDA Free</td>
+<td>Industry-standard disassembler</td>
+</tr>
+<tr>
+<td>dnSpy / ILSpy</td>
+<td>.NET assembly decompiler and debugger</td>
+</tr>
+<tr>
+<td>PE-bear</td>
+<td>PE file analysis</td>
+</tr>
+<tr>
+<td>CFF Explorer</td>
+<td>PE header viewer/editor</td>
+</tr>
+<tr>
+<td>API Monitor</td>
+<td>Real-time Windows API call tracer</td>
+</tr>
+<tr>
+<td>Process Hacker / System Informer</td>
+<td>Advanced process manager</td>
+</tr>
+</tbody>
+</table>
+<h3 id="offensive-frameworks">Offensive Frameworks</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cobalt Strike</td>
+<td>Commercial C2 framework</td>
+</tr>
+<tr>
+<td>Sliver</td>
+<td>Open-source C2 (Go)</td>
+</tr>
+<tr>
+<td>Mythic</td>
+<td>Modular open-source C2</td>
+</tr>
+<tr>
+<td>Havoc</td>
+<td>Open-source C2 with EDR evasion features</td>
+</tr>
+<tr>
+<td>Metasploit</td>
+<td>Exploitation framework</td>
+</tr>
+<tr>
+<td>Impacket</td>
+<td>Python tools for network protocols (secretsdump, psexec, etc.)</td>
+</tr>
+<tr>
+<td>CrackMapExec / NetExec</td>
+<td>AD/network pentesting swiss army knife</td>
+</tr>
+<tr>
+<td>Mimikatz</td>
+<td>Credential dumping</td>
+</tr>
+<tr>
+<td>Rubeus</td>
+<td>Kerberos abuse (.NET)</td>
+</tr>
+<tr>
+<td>Certipy</td>
+<td>AD Certificate Services exploitation</td>
+</tr>
+<tr>
+<td>BloodHound</td>
+<td>AD attack path visualization</td>
+</tr>
+</tbody>
+</table>
+<h3 id="evasion-tools">Evasion Tools</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SysWhispers (1/2/3)</td>
+<td>Direct syscall stub generation</td>
+</tr>
+<tr>
+<td>HellsGate</td>
+<td>Dynamic SSN resolution (runtime)</td>
+</tr>
+<tr>
+<td>ScareCrow</td>
+<td>Payload generation with EDR evasion</td>
+</tr>
+<tr>
+<td>Nimcrypt2</td>
+<td>.NET/PE packer with encryption and syscalls</td>
+</tr>
+<tr>
+<td>Donut</td>
+<td>Convert .NET assemblies, EXEs, DLLs to position-independent shellcode</td>
+</tr>
+<tr>
+<td>PEzor</td>
+<td>PE packer with syscalls and sleep encryption</td>
+</tr>
+<tr>
+<td>InlineWhispers</td>
+<td>BOF-compatible syscall inlining</td>
+</tr>
+<tr>
+<td>SharpUnhooker</td>
+<td>.NET-based ntdll unhooking</td>
+</tr>
+</tbody>
+</table>
+<h3 id="exploit-development_2">Exploit Development</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>pwntools</td>
+<td>Python exploit development library</td>
+</tr>
+<tr>
+<td>ROPgadget</td>
+<td>ROP gadget finder</td>
+</tr>
+<tr>
+<td>ropper</td>
+<td>ROP/JOP/SOP gadget finder</td>
+</tr>
+<tr>
+<td>mona.py</td>
+<td>Immunity Debugger exploit dev automation</td>
+</tr>
+<tr>
+<td>checksec</td>
+<td>Check binary security mitigations</td>
+</tr>
+<tr>
+<td>winchecksec</td>
+<td>Windows-specific checksec</td>
+</tr>
+<tr>
+<td>villoc</td>
+<td>Heap visualization</td>
+</tr>
+<tr>
+<td>HeapViewer</td>
+<td>Windows heap inspector plugin</td>
+</tr>
+</tbody>
+</table>
+<h3 id="active-directory">Active Directory</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BloodHound + SharpHound</td>
+<td>AD attack path mapping</td>
+</tr>
+<tr>
+<td>Responder</td>
+<td>LLMNR/NBT-NS poisoning</td>
+</tr>
+<tr>
+<td>ntlmrelayx</td>
+<td>NTLM relay attacks</td>
+</tr>
+<tr>
+<td>Kerbrute</td>
+<td>Kerberos user enumeration and spraying</td>
+</tr>
+<tr>
+<td>Evil-WinRM</td>
+<td>WinRM shell with PTH support</td>
+</tr>
+<tr>
+<td>ldapdomaindump</td>
+<td>LDAP enumeration</td>
+</tr>
+<tr>
+<td>ADSearch</td>
+<td>C# AD enumeration</td>
+</tr>
+<tr>
+<td>StandIn</td>
+<td>.NET AD post-exploitation</td>
+</tr>
+<tr>
+<td>Certify / Certipy</td>
+<td>ADCS enumeration and exploitation</td>
+</tr>
+<tr>
+<td>noPac</td>
+<td>sAMAccountName impersonation exploit</td>
+</tr>
+<tr>
+<td>PetitPotam</td>
+<td>NTLM relay via EFS RPC</td>
+</tr>
+<tr>
+<td>PrintSpoofer</td>
+<td>Potato-style privilege escalation</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="blogs-research">Blogs &amp; Research</h2>
+<h3 id="must-follow-blogs">Must-Follow Blogs</h3>
+<ul>
+<li><strong>ired.team</strong> (ired.team) - Huge collection of red team notes and techniques. Covers almost everything in this repo with practical examples.</li>
+<li><strong>Elastic Security Labs</strong> (elastic.co/security-labs) - Detection engineering, malware analysis, EDR research from the Elastic EDR team.</li>
+<li><strong>MDSec</strong> (mdsec.co.uk/blog) - Red team tradecraft, EDR evasion, Nighthawk C2 research.</li>
+<li><strong>SpecterOps</strong> (posts.specterops.io) - AD attacks, BloodHound, offensive .NET, detection engineering. Research-driven.</li>
+<li><strong>The DFIR Report</strong> (thedfirreport.com) - Real-world intrusion analysis. Shows exact TTPs used by threat actors - what they ran, in what order, and what was detected.</li>
+</ul>
+<h3 id="evasion-malware-dev-blogs">Evasion / Malware Dev Blogs</h3>
+<ul>
+<li><strong>0xPat</strong> (0xpat.github.io) - Malware development, process injection, EDR bypass.</li>
+<li><strong>rastamouse</strong> (rastamouse.me) - Red team ops, C2 development, CRTO author.</li>
+<li><strong>Outflank</strong> (outflank.nl/blog) - EDR research, direct syscalls, BOF development.</li>
+<li><strong>Cerbersec</strong> (cerbersec.com) - Syscall evasion, sleep obfuscation, advanced tradecraft.</li>
+<li><strong>Sektor7</strong> (blog.sektor7.net) - Complementary material to their courses.</li>
+</ul>
+<h3 id="exploit-development-blogs">Exploit Development Blogs</h3>
+<ul>
+<li><strong>Corelan</strong> (corelan.be) - The foundational exploit dev tutorial series. Start here.</li>
+<li><strong>FuzzySecurity</strong> (fuzzysecurity.com) - Windows exploit dev tutorials, kernel exploitation.</li>
+<li><strong>Connor McGarr</strong> (connormcgarr.github.io) - Windows kernel exploitation, browser exploitation.</li>
+<li><strong>j00ru</strong> (j00ru.vexillium.org) - Windows kernel security research.</li>
+</ul>
+<h3 id="windows-internals_1">Windows Internals</h3>
+<ul>
+<li><strong>Alex Ionescu</strong> (alex-ionescu.com) - Co-author of Windows Internals. Deep kernel internals research.</li>
+<li><strong>James Forshaw</strong> (tyranidslair.blogspot.com) - Windows security research, token manipulation, DCOM.</li>
+<li><strong>Secret Club</strong> (secret.club) - Anti-cheat and game hacking research - same techniques as EDR evasion.</li>
+</ul>
+<hr />
+<h2 id="practice-platforms">Practice Platforms</h2>
+<h3 id="exploit-development_3">Exploit Development</h3>
+<ul>
+<li><strong>exploit.education</strong> (exploit.education) - Progressive challenges from stack overflows to heap and format strings. Phoenix, Protostar, and Fusion VMs.</li>
+<li><strong>pwnable.kr</strong> - Capture the flag focused on binary exploitation. Korean-based, excellent progression.</li>
+<li><strong>pwnable.tw</strong> - More advanced binary exploitation challenges.</li>
+<li><strong>ROP Emporium</strong> (ropemporium.com) - Dedicated to learning ROP. Progressive challenges that teach ROP techniques one at a time.</li>
+<li><strong>Nightmare</strong> (guyinatuxedo.github.io) - Intro to binary exploitation and reverse engineering using CTF challenges.</li>
+</ul>
+<h3 id="general-pentesting-red-team">General Pentesting / Red Team</h3>
+<ul>
+<li><strong>Hack The Box</strong> (hackthebox.com) - Machines and labs covering everything from web to AD to binary exploitation. Pro Labs (Offshore, RastaLabs, APTLabs) for AD attack chains.</li>
+<li><strong>TryHackMe</strong> (tryhackme.com) - Guided learning paths. More beginner-friendly than HTB. Rooms on Windows, AD, malware analysis.</li>
+<li><strong>PentesterLab</strong> (pentesterlab.com) - Web exploitation exercises. Good for initial access via web vulnerabilities.</li>
+<li><strong>VulnHub</strong> - Downloadable vulnerable VMs for local practice.</li>
+<li><strong>CyberDefenders</strong> (cyberdefenders.org) - Blue team / DFIR challenges. Good for understanding what defenders see.</li>
+</ul>
+<h3 id="malware-development">Malware Development</h3>
+<ul>
+<li><strong>MalDev Academy</strong> (maldevacademy.com) - Interactive labs for payload development and evasion.</li>
+<li><strong>Sektor7 Labs</strong> - Hands-on labs accompanying each Sektor7 course.</li>
+<li><strong>YOURLAB</strong> - Build your own Windows + EDR lab. Install Elastic EDR (free) or a Defender-only setup, and test your loaders against it.</li>
+</ul>
+<hr />
+<h2 id="github-repositories">GitHub Repositories</h2>
+<h3 id="learning-resources">Learning Resources</h3>
+<ul>
+<li><strong>HackTricks</strong> (github.com/HackTricks-wiki/hacktricks) - Massive pentesting knowledge base.</li>
+<li><strong>PayloadsAllTheThings</strong> (github.com/swisskyrepo/PayloadsAllTheThings) - Payload lists for every vuln class.</li>
+<li><strong>LOLBAS</strong> (lolbas-project.github.io) - Full catalog of Living Off the Land binaries and scripts.</li>
+<li><strong>GTFOBins</strong> (gtfobins.github.io) - Unix equivalent of LOLBAS.</li>
+<li><strong>WADComs</strong> (wadcoms.github.io) - Windows/AD command reference for offensive security.</li>
+<li><strong>The-Art-of-Hacking</strong> (github.com/The-Art-of-Hacking/h4cker) - Curated resources for ethical hacking.</li>
+</ul>
+<h3 id="tool-source-code-learn-by-reading">Tool Source Code (Learn by Reading)</h3>
+<ul>
+<li><strong>Cobalt Strike Community Kit</strong> (github.com/Cobalt-Strike/community_kit) - BOFs, aggressor scripts, extensions.</li>
+<li><strong>Sliver</strong> (github.com/BishopFox/sliver) - Full C2 source code (Go). Great for understanding C2 architecture.</li>
+<li><strong>Havoc</strong> (github.com/HavocFramework/Havoc) - C2 with built-in evasion. Study the Demon agent code.</li>
+<li><strong>SharpCollection</strong> (github.com/Flangvik/SharpCollection) - Pre-compiled .NET offensive tools.</li>
+<li><strong>C2-Tracker</strong> (github.com/montysecurity/C2-Tracker) - Track active C2 servers in the wild.</li>
+</ul>
+<h3 id="evasion-research-code">Evasion Research Code</h3>
+<ul>
+<li><strong>SysWhispers3</strong> (github.com/klezVirus/SysWhispers3) - Direct/indirect syscall generation.</li>
+<li><strong>BokuLoader</strong> (github.com/boku7/BokuLoader) - Cobalt Strike user-defined reflective loader.</li>
+<li><strong>KaynLdr</strong> (github.com/Cracked5pider/KaynLdr) - Reflective DLL loader with evasion.</li>
+<li><strong>Freeze</strong> (github.com/Optiv/Freeze) - Payload creation with syscalls and suspend-resume.</li>
+<li><strong>Ekko</strong> - Sleep obfuscation via timer queue.</li>
+<li><strong>TartarusGate</strong> (github.com/trickster0/TartarusGate) - SSN resolution even when neighbors are hooked.</li>
+</ul>
+<hr />
+<h2 id="suggested-learning-path">Suggested Learning Path</h2>
+<div class="roadmap">
+<div class="phase"><div class="ph"><span class="pn">Phase 1</span> Foundations <span class="pd">1-2 months</span></div><ul><li>Read <em>Windows Internals</em> (processes, memory, security)</li><li>Set up a debugging lab (x64dbg, WinDbg, Process Hacker)</li><li>Practice PE analysis (PE-bear on random DLLs/EXEs)</li><li>Complete Chapters 01-05</li></ul></div>
+<div class="phase"><div class="ph"><span class="pn">Phase 2</span> Understanding Defenses <span class="pd">~1 month</span></div><ul><li>Install Elastic Defend in a lab</li><li>Run common tools (Mimikatz, Rubeus) and watch the detections</li><li>Use Process Hacker to examine hooks in ntdll</li><li>Read The DFIR Report for real attacks and detections</li><li>Complete Chapters 06-10</li></ul></div>
+<div class="phase"><div class="ph"><span class="pn">Phase 3</span> Evasion Development <span class="pd">2-3 months</span></div><ul><li>Take Sektor7 Malware Development Essentials</li><li>Write your own loader (basic → encrypted → syscalls)</li><li>Implement unhooking, direct syscalls, process injection</li><li>Test against your lab EDR</li><li>Read MalDev Academy if budget allows</li><li>Complete Chapters 11-18</li></ul></div>
+<div class="phase"><div class="ph"><span class="pn">Phase 4</span> Tradecraft <span class="pd">1-2 months</span></div><ul><li>Set up a C2 framework (Sliver is free and excellent)</li><li>Practice on HTB Pro Labs (RastaLabs, Offshore)</li><li>Take CRTO for Cobalt Strike tradecraft</li><li>Practice the loader → beacon → EDR-evasion chain</li><li>Complete Chapters 19-21</li></ul></div>
+<div class="phase"><div class="ph"><span class="pn">Phase 5</span> Exploit Development <span class="pd">3-6 months</span></div><ul><li>Complete exploit.education Phoenix/Protostar</li><li>Complete ROP Emporium</li><li>Read the Corelan exploit-dev tutorials</li><li>Take OSED (EXP-301) when ready</li><li>Practice on pwnable.kr</li><li>Complete Chapter 22</li></ul></div>
+</div>
+  </article>
+  <nav class="pager"><a class="prev" href="glossary.html"><span class="dir">&#8592; Previous</span><span class="ttl">Glossary</span></a><a class="next disabled"><span class="dir">Next &#8594;</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#books" class="h2">Books</a>
+<a href="#windows-internals" class="h3">Windows Internals</a>
+<a href="#offensive-security-red-team" class="h3">Offensive Security / Red Team</a>
+<a href="#exploit-development" class="h3">Exploit Development</a>
+<a href="#malware-analysis-reverse-engineering" class="h3">Malware Analysis / Reverse Engineering</a>
+<a href="#courses" class="h2">Courses</a>
+<a href="#edr-evasion-malware-development" class="h3">EDR Evasion / Malware Development</a>
+<a href="#exploit-development_1" class="h3">Exploit Development</a>
+<a href="#offensive-security-certifications" class="h3">Offensive Security Certifications</a>
+<a href="#tools" class="h2">Tools</a>
+<a href="#debuggers-reverse-engineering" class="h3">Debuggers &amp; Reverse Engineering</a>
+<a href="#offensive-frameworks" class="h3">Offensive Frameworks</a>
+<a href="#evasion-tools" class="h3">Evasion Tools</a>
+<a href="#exploit-development_2" class="h3">Exploit Development</a>
+<a href="#active-directory" class="h3">Active Directory</a>
+<a href="#blogs-research" class="h2">Blogs &amp; Research</a>
+<a href="#must-follow-blogs" class="h3">Must-Follow Blogs</a>
+<a href="#evasion-malware-dev-blogs" class="h3">Evasion / Malware Dev Blogs</a>
+<a href="#exploit-development-blogs" class="h3">Exploit Development Blogs</a>
+<a href="#windows-internals_1" class="h3">Windows Internals</a>
+<a href="#practice-platforms" class="h2">Practice Platforms</a>
+<a href="#exploit-development_3" class="h3">Exploit Development</a>
+<a href="#general-pentesting-red-team" class="h3">General Pentesting / Red Team</a>
+<a href="#malware-development" class="h3">Malware Development</a>
+<a href="#github-repositories" class="h2">GitHub Repositories</a>
+<a href="#learning-resources" class="h3">Learning Resources</a>
+<a href="#tool-source-code-learn-by-reading" class="h3">Tool Source Code (Learn by Reading)</a>
+<a href="#evasion-research-code" class="h3">Evasion Research Code</a>
+<a href="#suggested-learning-path" class="h2">Suggested Learning Path</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

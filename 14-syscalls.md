@@ -1,8 +1,8 @@
-# 14 — Direct & Indirect Syscalls
+# 14 - Direct & Indirect Syscalls
 
 ## The Core Idea
 
-EDR hooks ntdll.dll functions — the last user-mode layer before the kernel. Direct and indirect syscalls bypass these hooks by executing the `syscall` instruction without going through the hooked code in ntdll.
+EDR hooks ntdll.dll functions - the last user-mode layer before the kernel. Direct and indirect syscalls bypass these hooks by executing the `syscall` instruction without going through the hooked code in ntdll.
 
 ```
 Normal (hooked) path:
@@ -19,7 +19,7 @@ Indirect syscall:
 
 ## System Service Numbers (SSNs)
 
-Every NT function has a corresponding **System Service Number** (SSN) — an index into the kernel's System Service Descriptor Table (SSDT). The SSN tells the kernel which function to call.
+Every NT function has a corresponding **System Service Number** (SSN) - an index into the kernel's System Service Descriptor Table (SSDT). The SSN tells the kernel which function to call.
 
 ```asm
 ; ntdll!NtAllocateVirtualMemory on Windows 10 21H2:
@@ -31,7 +31,7 @@ ret
 
 **The problem:** SSNs change between Windows versions. `NtAllocateVirtualMemory` might be `0x18` on one build and `0x19` on another. Hardcoding SSNs means your tool only works on one Windows version.
 
-### SSN Table (Example — Varies By Build)
+### SSN Table (Example - Varies By Build)
 
 | Function | Win10 1809 | Win10 21H2 | Win11 22H2 |
 |----------|-----------|-----------|-----------|
@@ -50,7 +50,7 @@ Some SSNs are stable across versions (like `NtAllocateVirtualMemory` at 0x18), o
 ### The Simplest Approach: Hardcoded SSN
 
 ```asm
-; x64 Windows — NtAllocateVirtualMemory via direct syscall
+; x64 Windows - NtAllocateVirtualMemory via direct syscall
 section .text
 global NtAllocateVirtualMemory_Direct
 
@@ -72,16 +72,16 @@ extern NTSTATUS NtAllocateVirtualMemory_Direct(
     ULONG Protect
 );
 
-// Usage — looks like a normal API call but goes straight to kernel
+// Usage - looks like a normal API call but goes straight to kernel
 PVOID base = NULL;
 SIZE_T size = 4096;
 NtAllocateVirtualMemory_Direct(GetCurrentProcess(), &base, 0, &size,
                                 MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
 ```
 
-**Problem:** Hardcoded SSN — breaks on other Windows versions.
+**Problem:** Hardcoded SSN - breaks on other Windows versions.
 
-## SysWhispers — Automated Syscall Stub Generation
+## SysWhispers - Automated Syscall Stub Generation
 
 ### SysWhispers1
 
@@ -150,7 +150,7 @@ DWORD get_ssn(const char *func_name) {
 
 ### SysWhispers3
 
-Adds **indirect syscall** support — the `syscall` instruction executes from inside ntdll.dll, not your binary. Covered below.
+Adds **indirect syscall** support - the `syscall` instruction executes from inside ntdll.dll, not your binary. Covered below.
 
 ## Hell's Gate
 
@@ -158,7 +158,7 @@ Resolves SSNs by reading them directly from the (potentially hooked) ntdll funct
 
 **The insight:** Even when a function is hooked, the EDR only overwrites the first few bytes (the JMP). The SSN is in `mov eax, <SSN>` which is bytes 4-8 of the function. If the hook is a 5-byte JMP, it overwrites the first instruction but the SSN assignment (starting at byte 3) might still be intact.
 
-**Wait — a 5-byte JMP overwrites bytes 0-4, and `mov eax, SSN` starts at byte 3.** So on most hooks, the SSN bytes ARE overwritten. Hell's Gate handles this:
+**Wait - a 5-byte JMP overwrites bytes 0-4, and `mov eax, SSN` starts at byte 3.** So on most hooks, the SSN bytes ARE overwritten. Hell's Gate handles this:
 
 ```c
 DWORD HellsGate(PVOID func_addr) {
@@ -173,7 +173,7 @@ DWORD HellsGate(PVOID func_addr) {
         return *(DWORD*)(func + 4);
     }
 
-    // Case 2: Function IS hooked — can't read SSN directly
+    // Case 2: Function IS hooked - can't read SSN directly
     // Fall back to reading a neighboring function
     return FAILED;
 }
@@ -204,7 +204,7 @@ DWORD HalosGate(PVOID func_addr) {
         return *(DWORD*)(func + 4);
     }
 
-    // Function is hooked — search neighbors
+    // Function is hooked - search neighbors
     // Syscall stubs in ntdll are evenly spaced (32 bytes apart on most versions)
     
     // Search downward (next functions)
@@ -245,7 +245,7 @@ DWORD TartarusGate(PVOID func_addr) {
         return *(DWORD*)(func + 4);
     }
 
-    // Hooked — search further and handle different hook sizes
+    // Hooked - search further and handle different hook sizes
     // Some EDRs use larger hooks (10-14 bytes), shifting the SSN pattern
 
     // Search neighbors, but check deeper into each function
@@ -274,13 +274,13 @@ DWORD TartarusGate(PVOID func_addr) {
 Direct syscalls have one major weakness: the `syscall` instruction executes from **your code**, not from ntdll.dll. EDR kernel-level analysis checks the call stack:
 
 ```
-Direct syscall — detected:
+Direct syscall - detected:
   Return address: 0x7FF6A0001234 ← inside your_loader.exe (unbacked or unknown module)
-  EDR: "syscall came from outside ntdll — suspicious!"
+  EDR: "syscall came from outside ntdll - suspicious!"
 
-Indirect syscall — clean:
+Indirect syscall - clean:
   Return address: 0x7FFB10012345 ← inside ntdll.dll
-  EDR: "syscall came from ntdll — looks normal"
+  EDR: "syscall came from ntdll - looks normal"
 ```
 
 ### How Indirect Syscalls Work
@@ -442,7 +442,7 @@ If the caller (one frame above the syscall) is in memory that's not backed by a 
 Stack frame 2: 0x1A0040500 → not in any module → unbacked → SHELLCODE
 ```
 
-This is why module stomping matters — if your code runs from inside `mshtml.dll`'s memory, the return address looks legitimate.
+This is why module stomping matters - if your code runs from inside `mshtml.dll`'s memory, the return address looks legitimate.
 
 ### Thread Start Address Verification
 
@@ -472,14 +472,14 @@ Kernel callbacks see this sequence and flag it regardless of how each individual
 | Basic EDR with only user-mode hooks | Direct syscalls (simpler, sufficient) |
 | EDR with call stack checking (return address validation) | Indirect syscalls (must appear from ntdll) |
 | EDR with full stack walk | Indirect syscalls + call stack spoofing |
-| EDR with kernel-level ETW | Syscalls alone aren't enough — need behavioral evasion too |
+| EDR with kernel-level ETW | Syscalls alone aren't enough - need behavioral evasion too |
 
 ### Common Mistakes
 
-1. **Using hardcoded SSNs** — breaks on different Windows versions
-2. **Using the same syscall gadget for all functions** — looks unnatural in the call stack
-3. **Ignoring the full call stack** — the immediate return address is ntdll, but the next frame is your loader
-4. **Not handling WoW64** — 32-bit processes on 64-bit Windows use a different syscall mechanism (`WoW64SystemServiceCall`)
+1. **Using hardcoded SSNs** - breaks on different Windows versions
+2. **Using the same syscall gadget for all functions** - looks unnatural in the call stack
+3. **Ignoring the full call stack** - the immediate return address is ntdll, but the next frame is your loader
+4. **Not handling WoW64** - 32-bit processes on 64-bit Windows use a different syscall mechanism (`WoW64SystemServiceCall`)
 
 ## Tools and Implementations
 
@@ -499,15 +499,15 @@ Kernel callbacks see this sequence and flag it regardless of how each individual
 
 ## Key Takeaways
 
-1. Direct syscalls bypass user-mode hooks by calling the kernel directly — no ntdll code runs
-2. SSNs change per Windows build — dynamic resolution (Halo's Gate, sorted Zw) is required for portability
+1. Direct syscalls bypass user-mode hooks by calling the kernel directly - no ntdll code runs
+2. SSNs change per Windows build - dynamic resolution (Halo's Gate, sorted Zw) is required for portability
 3. Hell's Gate reads SSNs from function bytes; Halo's Gate uses neighbors when the target is hooked
 4. Direct syscalls are detected by checking if the return address is outside ntdll
-5. Indirect syscalls fix this by jumping to ntdll's `syscall; ret` gadget — the return address is in ntdll
-6. Full stack walks still expose the caller — combine with call stack spoofing for complete evasion
+5. Indirect syscalls fix this by jumping to ntdll's `syscall; ret` gadget - the return address is in ntdll
+6. Full stack walks still expose the caller - combine with call stack spoofing for complete evasion
 7. Kernel-level behavioral analysis detects the injection pattern regardless of how individual calls are made
-8. Syscalls alone aren't a silver bullet — they must be combined with other techniques for effective evasion
+8. Syscalls alone aren't a silver bullet - they must be combined with other techniques for effective evasion
 
 ---
 
-[← Previous: 13 — Module Stomping](13-module-stomping.md) | [Next: 15 — Unhooking Techniques →](15-unhooking.md)
+[← Previous: 13 - Module Stomping](13-module-stomping.md) | [Next: 15 - Unhooking Techniques →](15-unhooking.md)

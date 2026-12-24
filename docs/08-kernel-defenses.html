@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kernel-Mode Defenses · Malek Abbes</title>
+<meta name="description" content="Kernel callbacks, minifilters, object callbacks, PatchGuard.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html" class="active"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="07-user-mode-hooks.html">&#8592; User-Mode Hooking</a><a href="09-etw.html">ETW (Event Tracing for Windows) &#8594;</a></nav>
+  <span class="kicker">Part II · THE DEFENSIVE LANDSCAPE · Chapter 08 &middot; 7 min read</span>
+  <h1>Kernel-Mode Defenses</h1>
+  <article class="prose">
+<p>Kernel-mode defenses are the hardest to bypass from user mode because they operate at Ring 0. No amount of ntdll unhooking or syscall evasion can bypass a kernel callback - the kernel itself generates the event.</p>
+<h2 id="kernel-callbacks">Kernel Callbacks</h2>
+<h3 id="process-notify-callback">Process Notify Callback</h3>
+<div class="highlight"><pre><span></span><code><span class="n">PsSetCreateProcessNotifyRoutineEx</span><span class="p">(</span><span class="n">ProcessNotifyCallback</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">);</span>
+
+<span class="kt">void</span><span class="w"> </span><span class="nf">ProcessNotifyCallback</span><span class="p">(</span>
+<span class="w">    </span><span class="n">PEPROCESS</span><span class="w"> </span><span class="n">Process</span><span class="p">,</span>
+<span class="w">    </span><span class="n">HANDLE</span><span class="w"> </span><span class="n">ProcessId</span><span class="p">,</span>
+<span class="w">    </span><span class="n">PPS_CREATE_NOTIFY_INFO</span><span class="w"> </span><span class="n">CreateInfo</span><span class="p">)</span><span class="w">  </span><span class="c1">// NULL on process exit</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">CreateInfo</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// Process creation</span>
+<span class="w">        </span><span class="c1">// CreateInfo-&gt;ImageFileName → path of the EXE</span>
+<span class="w">        </span><span class="c1">// CreateInfo-&gt;CommandLine → full command line</span>
+<span class="w">        </span><span class="c1">// CreateInfo-&gt;ParentProcessId → parent PID</span>
+<span class="w">        </span><span class="c1">// CreateInfo-&gt;CreatingThreadId → thread that called CreateProcess</span>
+
+<span class="w">        </span><span class="c1">// EDR can BLOCK process creation:</span>
+<span class="w">        </span><span class="c1">// CreateInfo-&gt;CreationStatus = STATUS_ACCESS_DENIED;</span>
+<span class="w">    </span><span class="p">}</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// Process exit</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>This fires for <strong>every</strong> process creation system-wide. The EDR can:</p>
+<ul>
+<li>Log the process and its command line</li>
+<li>Check the image against known-bad hashes</li>
+<li>Analyze the parent-child relationship (is cmd.exe spawning from Word? suspicious)</li>
+<li>Block the process entirely by setting <code>CreationStatus</code></li>
+</ul>
+<p><strong>Cannot be bypassed from user mode.</strong> Even direct syscalls go through the kernel, and the kernel fires this callback.</p>
+<h3 id="thread-notify-callback">Thread Notify Callback</h3>
+<div class="highlight"><pre><span></span><code><span class="n">PsSetCreateThreadNotifyRoutine</span><span class="p">(</span><span class="n">ThreadNotifyCallback</span><span class="p">);</span>
+
+<span class="kt">void</span><span class="w"> </span><span class="nf">ThreadNotifyCallback</span><span class="p">(</span>
+<span class="w">    </span><span class="n">HANDLE</span><span class="w"> </span><span class="n">ProcessId</span><span class="p">,</span>
+<span class="w">    </span><span class="n">HANDLE</span><span class="w"> </span><span class="n">ThreadId</span><span class="p">,</span>
+<span class="w">    </span><span class="n">BOOLEAN</span><span class="w"> </span><span class="n">Create</span><span class="p">)</span><span class="w">     </span><span class="c1">// TRUE = created, FALSE = exiting</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">Create</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// New thread created</span>
+<span class="w">        </span><span class="c1">// EDR checks: is this a remote thread? (thread created in a different process)</span>
+<span class="w">        </span><span class="c1">// Remote threads are a strong injection indicator</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Remote thread creation (CreateRemoteThread) triggers this callback with a <code>ProcessId</code> that doesn't match the calling process - a clear indicator of injection.</p>
+<h3 id="image-load-notify-callback">Image Load Notify Callback</h3>
+<div class="highlight"><pre><span></span><code><span class="n">PsSetLoadImageNotifyRoutine</span><span class="p">(</span><span class="n">ImageLoadCallback</span><span class="p">);</span>
+
+<span class="kt">void</span><span class="w"> </span><span class="nf">ImageLoadCallback</span><span class="p">(</span>
+<span class="w">    </span><span class="n">PUNICODE_STRING</span><span class="w"> </span><span class="n">FullImageName</span><span class="p">,</span><span class="w">  </span><span class="c1">// path of loaded image</span>
+<span class="w">    </span><span class="n">HANDLE</span><span class="w"> </span><span class="n">ProcessId</span><span class="p">,</span><span class="w">               </span><span class="c1">// which process loaded it</span>
+<span class="w">    </span><span class="n">PIMAGE_INFO</span><span class="w"> </span><span class="n">ImageInfo</span><span class="p">)</span><span class="w">          </span><span class="c1">// base address, size, etc.</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="c1">// Fires when ANY EXE or DLL is loaded</span>
+<span class="w">    </span><span class="c1">// EDR checks:</span>
+<span class="w">    </span><span class="c1">// - Is this a known-bad DLL?</span>
+<span class="w">    </span><span class="c1">// - Is it loaded from an unusual path?</span>
+<span class="w">    </span><span class="c1">// - Is it an unsigned DLL?</span>
+<span class="w">    </span><span class="c1">// - Was it loaded via reflective loading (no file path)?</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>This detects:</p>
+<ul>
+<li>DLL side-loading (DLL loaded from unexpected path)</li>
+<li>DLL injection (DLL loaded into a process that normally doesn't use it)</li>
+<li>Unsigned/suspicious DLLs</li>
+</ul>
+<p><strong>Reflective DLL loading</strong> partially evades this because the DLL isn't loaded through the normal loader. However, some implementations still trigger the callback.</p>
+<h3 id="object-callbacks">Object Callbacks</h3>
+<div class="highlight"><pre><span></span><code><span class="n">ObRegisterCallbacks</span><span class="p">(</span><span class="o">&amp;</span><span class="n">Registration</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">Handle</span><span class="p">);</span>
+</code></pre></div>
+
+<p>The most granular kernel callback. It fires when <strong>any process or thread handle is created or duplicated</strong>, and can modify the handle's access rights before they're granted.</p>
+<p><strong>How EDR protects lsass.exe:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">OB_PREOP_CALLBACK_STATUS</span><span class="w"> </span><span class="nf">HandlePreCallback</span><span class="p">(</span>
+<span class="w">    </span><span class="n">PVOID</span><span class="w"> </span><span class="n">RegistrationContext</span><span class="p">,</span>
+<span class="w">    </span><span class="n">POB_PRE_OPERATION_INFORMATION</span><span class="w"> </span><span class="n">OperationInfo</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="n">PEPROCESS</span><span class="w"> </span><span class="n">targetProcess</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PEPROCESS</span><span class="p">)</span><span class="n">OperationInfo</span><span class="o">-&gt;</span><span class="n">Object</span><span class="p">;</span>
+
+<span class="w">    </span><span class="c1">// Check if the target is a protected process (lsass, EDR agent, etc.)</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">IsProtectedProcess</span><span class="p">(</span><span class="n">targetProcess</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// Strip dangerous access rights</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">OperationInfo</span><span class="o">-&gt;</span><span class="n">Operation</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">OB_OPERATION_HANDLE_CREATE</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="n">OperationInfo</span><span class="o">-&gt;</span><span class="n">Parameters</span><span class="o">-&gt;</span><span class="n">CreateHandleInformation</span><span class="p">.</span><span class="n">DesiredAccess</span><span class="w"> </span><span class="o">&amp;=</span>
+<span class="w">                </span><span class="o">~</span><span class="p">(</span><span class="n">PROCESS_VM_READ</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">PROCESS_VM_WRITE</span><span class="w"> </span><span class="o">|</span><span class="w"> </span>
+<span class="w">                  </span><span class="n">PROCESS_VM_OPERATION</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">PROCESS_CREATE_THREAD</span><span class="w"> </span><span class="o">|</span>
+<span class="w">                  </span><span class="n">PROCESS_DUP_HANDLE</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">OB_PREOP_SUCCESS</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>When Mimikatz calls <code>OpenProcess(PROCESS_ALL_ACCESS, FALSE, lsass_pid)</code>:</p>
+<ol>
+<li>Kernel creates the handle</li>
+<li>Object callback fires</li>
+<li>EDR strips <code>PROCESS_VM_READ</code> and other rights</li>
+<li>Mimikatz gets a handle but can't read memory with it</li>
+<li><code>ReadProcessMemory</code> fails → no credential dump</li>
+</ol>
+<p><strong>Bypasses:</strong></p>
+<ul>
+<li>Duplicate an existing handle instead of opening a new one</li>
+<li>Use a kernel driver to open the handle directly (no object callback for kernel callers)</li>
+<li>BYOVD (load a vulnerable driver and exploit it to gain kernel access)</li>
+</ul>
+<h2 id="minifilter-drivers">Minifilter Drivers</h2>
+<p>The filesystem minifilter monitors all file I/O:</p>
+<div class="highlight"><pre><span></span><code><span class="k">const</span><span class="w"> </span><span class="n">FLT_OPERATION_REGISTRATION</span><span class="w"> </span><span class="n">Callbacks</span><span class="p">[]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="n">IRP_MJ_CREATE</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">PreCreate</span><span class="p">,</span><span class="w"> </span><span class="n">PostCreate</span><span class="w"> </span><span class="p">},</span><span class="w">       </span><span class="c1">// File open/create</span>
+<span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="n">IRP_MJ_WRITE</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">PreWrite</span><span class="p">,</span><span class="w"> </span><span class="n">PostWrite</span><span class="w"> </span><span class="p">},</span><span class="w">           </span><span class="c1">// File write</span>
+<span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="n">IRP_MJ_SET_INFORMATION</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">PreSetInfo</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="w"> </span><span class="p">},</span><span class="w">    </span><span class="c1">// File rename/delete</span>
+<span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="n">IRP_MJ_OPERATION_END</span><span class="w"> </span><span class="p">}</span>
+<span class="p">};</span>
+
+<span class="n">FLT_PREOP_CALLBACK_STATUS</span><span class="w"> </span><span class="nf">PreWrite</span><span class="p">(</span>
+<span class="w">    </span><span class="n">PFLT_CALLBACK_DATA</span><span class="w"> </span><span class="n">Data</span><span class="p">,</span>
+<span class="w">    </span><span class="n">PCFLT_RELATED_OBJECTS</span><span class="w"> </span><span class="n">FltObjects</span><span class="p">,</span>
+<span class="w">    </span><span class="n">PVOID</span><span class="w"> </span><span class="o">*</span><span class="n">CompletionContext</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="c1">// Get the file name being written to</span>
+<span class="w">    </span><span class="c1">// Scan the content being written</span>
+<span class="w">    </span><span class="c1">// Block if malicious</span>
+
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">FLT_PREOP_SUCCESS_WITH_CALLBACK</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><strong>What the minifilter detects:</strong></p>
+<ul>
+<li>Malware being written to disk</li>
+<li>Reading sensitive files (SAM, NTDS.dit, SECURITY hive)</li>
+<li>Suspicious file extensions being created (.exe in temp directories)</li>
+<li>Mass file encryption (ransomware behavior)</li>
+<li>Shadow copy deletion</li>
+</ul>
+<p><strong>Evasion:</strong></p>
+<ul>
+<li>Fileless attacks - never write the payload to disk</li>
+<li>Direct volume access - read disk sectors directly, bypassing the filesystem filter</li>
+<li>Rename before write - write to a benign extension, then rename</li>
+</ul>
+<h2 id="registry-callbacks">Registry Callbacks</h2>
+<div class="highlight"><pre><span></span><code><span class="n">CmRegisterCallbackEx</span><span class="p">(</span><span class="n">RegistryCallback</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">Altitude</span><span class="p">,</span><span class="w"> </span><span class="n">DriverObject</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">Cookie</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="n">NTSTATUS</span><span class="w"> </span><span class="nf">RegistryCallback</span><span class="p">(</span>
+<span class="w">    </span><span class="n">PVOID</span><span class="w"> </span><span class="n">CallbackContext</span><span class="p">,</span>
+<span class="w">    </span><span class="n">PVOID</span><span class="w"> </span><span class="n">Argument1</span><span class="p">,</span><span class="w">    </span><span class="c1">// operation type</span>
+<span class="w">    </span><span class="n">PVOID</span><span class="w"> </span><span class="n">Argument2</span><span class="p">)</span><span class="w">    </span><span class="c1">// operation details</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="n">REG_NOTIFY_CLASS</span><span class="w"> </span><span class="n">operation</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">REG_NOTIFY_CLASS</span><span class="p">)(</span><span class="n">ULONG_PTR</span><span class="p">)</span><span class="n">Argument1</span><span class="p">;</span>
+
+<span class="w">    </span><span class="k">switch</span><span class="w"> </span><span class="p">(</span><span class="n">operation</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="k">case</span><span class="w"> </span><span class="no">RegNtPreSetValueKey</span><span class="p">:</span>
+<span class="w">            </span><span class="c1">// A registry value is being set</span>
+<span class="w">            </span><span class="c1">// Check for persistence (Run keys, services, scheduled tasks)</span>
+<span class="w">            </span><span class="k">break</span><span class="p">;</span>
+<span class="w">        </span><span class="k">case</span><span class="w"> </span><span class="no">RegNtPreCreateKeyEx</span><span class="p">:</span>
+<span class="w">            </span><span class="c1">// A new key is being created</span>
+<span class="w">            </span><span class="k">break</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">STATUS_SUCCESS</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><strong>Monitored locations:</strong></p>
+<div class="highlight"><pre><span></span><code>Persistence:
+  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
+  HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run
+  HKLM\SYSTEM\CurrentControlSet\Services
+  HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options
+
+Security-relevant:
+  HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders
+  HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies
+  HKLM\SYSTEM\CurrentControlSet\Control\Lsa
+</code></pre></div>
+
+<h2 id="kernel-patch-protection-patchguard">Kernel Patch Protection (PatchGuard)</h2>
+<p>PatchGuard periodically checks the integrity of critical kernel structures:</p>
+<div class="highlight"><pre><span></span><code>Protected structures:
+  - SSDT (System Service Descriptor Table)
+  - IDT (Interrupt Descriptor Table)
+  - GDT (Global Descriptor Table)
+  - MSR registers (LSTAR - syscall entry point)
+  - Critical kernel code (ntoskrnl.exe .text section)
+  - Kernel object types
+</code></pre></div>
+
+<p>If any of these are modified (e.g., an SSDT hook), PatchGuard triggers a <strong>BSOD (Blue Screen of Death)</strong> with <code>CRITICAL_STRUCTURE_CORRUPTION</code>.</p>
+<p>PatchGuard makes kernel-mode hooking by EDRs impossible - they can't hook the SSDT or patch kernel functions. That's why modern EDRs rely on the callback mechanism instead of patching.</p>
+<p><strong>PatchGuard itself can be bypassed</strong> by sophisticated attackers (timing attacks, finding and disabling the PatchGuard contexts), but it's complex and risk of BSOD is high.</p>
+<h2 id="hypervisor-protected-code-integrity-hvci">Hypervisor-Protected Code Integrity (HVCI)</h2>
+<p>On systems with Virtualization-Based Security (VBS):</p>
+<div class="diagram"><div class="diagram-cap">Virtualization-Based Security - VTLs</div><div class="stack"><div class="layer"><span class="lt">Normal Windows - VTL 0</span><span class="ls">Ring 3 apps &middot; Ring 0 kernel + drivers</span></div><div class="layer accent"><span class="lt">Secure Kernel - VTL 1</span><span class="ls">Credential Guard &middot; HVCI &middot; isolated from VTL 0</span></div><div class="boundary">enforced by the layer below</div><div class="layer"><span class="lt">Hypervisor</span><span class="ls">controls both VTLs, enforces code integrity</span></div></div></div>
+
+<p>HVCI prevents:</p>
+<ul>
+<li>Loading unsigned kernel drivers (blocks BYOVD with unsigned drivers)</li>
+<li>Modifying kernel code in memory</li>
+<li>Executing code from non-executable kernel pages</li>
+</ul>
+<p>This significantly raises the bar for kernel-mode attacks. Even with Ring 0 access, you can't run unsigned code.</p>
+<h2 id="credential-guard">Credential Guard</h2>
+<p>Part of VBS - isolates credential material (NTLM hashes, Kerberos tickets) in the Secure Kernel (VTL 1):</p>
+<div class="highlight"><pre><span></span><code>Without Credential Guard:
+  lsass.exe (Ring 3, VTL 0) → stores NTLM hashes in memory → Mimikatz reads them
+
+With Credential Guard:
+  lsass.exe (Ring 3, VTL 0) → sends credentials to LSAIso.exe (VTL 1) → isolated
+  Mimikatz dumps lsass → finds nothing useful (hashes are in VTL 1)
+</code></pre></div>
+
+<p>Even with SYSTEM or kernel access in VTL 0, you can't read VTL 1 memory. The hypervisor enforces the boundary.</p>
+<h2 id="byovd-bring-your-own-vulnerable-driver">BYOVD - Bring Your Own Vulnerable Driver</h2>
+<p>When all user-mode evasion is exhausted, attackers turn to the kernel by loading a legitimate signed driver with a known vulnerability:</p>
+<div class="highlight"><pre><span></span><code>1. Find a signed driver with a known vulnerability
+   (many exist - old hardware drivers, OEM tools, etc.)
+2. Load it on the target (requires admin privileges)
+3. Exploit the vulnerability to get arbitrary kernel read/write
+4. Use kernel access to:
+   - Remove EDR's kernel callbacks
+   - Unprotect lsass (remove object callbacks)
+   - Kill EDR agent process
+   - Load unsigned code into kernel
+</code></pre></div>
+
+<p><strong>Common vulnerable drivers used:</strong></p>
+<ul>
+<li><code>RTCore64.sys</code> (MSI Afterburner) - arbitrary read/write</li>
+<li><code>dbutil_2_3.sys</code> (Dell BIOS utility) - arbitrary read/write</li>
+<li><code>gdrv.sys</code> (Gigabyte) - arbitrary read/write</li>
+<li><code>IQVW64E.sys</code> (Intel Network Adapter) - arbitrary read/write</li>
+</ul>
+<p><strong>Detection:</strong></p>
+<ul>
+<li>EDR monitors driver loading (image load callback)</li>
+<li>Known vulnerable driver hashes are blocklisted</li>
+<li>Microsoft maintains a vulnerable driver blocklist (WDAC)</li>
+<li>HVCI blocks unsigned and known-vulnerable drivers</li>
+</ul>
+<p><strong>Microsoft's driver blocklist:</strong></p>
+<div class="highlight"><pre><span></span><code>HKLM\SYSTEM\CurrentControlSet\Control\CI\Config
+  → VulnerableDriverBlocklistEnable = 1
+</code></pre></div>
+
+<h2 id="removing-kernel-callbacks-with-kernel-access">Removing Kernel Callbacks (With Kernel Access)</h2>
+<p>Once you have kernel read/write (via BYOVD or kernel exploit), you can remove EDR callbacks:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Kernel callbacks are stored in arrays</span>
+<span class="c1">// PsSetCreateProcessNotifyRoutineEx stores callbacks in PspCreateProcessNotifyRoutine</span>
+<span class="c1">// This is an array of pointers to callback routines</span>
+
+<span class="c1">// With arbitrary kernel read:</span>
+<span class="c1">// 1. Find the callback array</span>
+<span class="c1">// 2. Walk through entries</span>
+<span class="c1">// 3. Identify EDR's callback by the driver it belongs to</span>
+<span class="c1">// 4. Zero it out or replace with a no-op</span>
+
+<span class="c1">// Result: the kernel never notifies the EDR about process creation</span>
+</code></pre></div>
+
+<p>Tools like <strong>PPLKiller</strong> and <strong>PPLmedic</strong> use vulnerable drivers to remove PPL protection from processes, allowing credential dumping from protected lsass.</p>
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>Kernel callbacks are the backbone of EDR detection - they fire at the kernel level and can't be bypassed from user mode</li>
+<li>Object callbacks enable EDR to protect lsass and itself by stripping handle access rights</li>
+<li>Minifilters monitor all file I/O - fileless attacks evade them</li>
+<li>PatchGuard prevents SSDT/kernel patching, forcing EDRs to use callbacks instead</li>
+<li>HVCI and Credential Guard raise the bar even beyond Ring 0 by isolating critical operations in VTL 1</li>
+<li>BYOVD is the real-world approach to bypassing kernel defenses - load a signed vulnerable driver</li>
+<li>With kernel access, all user-mode and most kernel-mode EDR defenses can be disabled</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="07-user-mode-hooks.html"><span class="dir">&#8592; Previous</span><span class="ttl">User-Mode Hooking</span></a><a class="next" href="09-etw.html"><span class="dir">Next &#8594;</span><span class="ttl">ETW (Event Tracing for Windows)</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#kernel-callbacks" class="h2">Kernel Callbacks</a>
+<a href="#process-notify-callback" class="h3">Process Notify Callback</a>
+<a href="#thread-notify-callback" class="h3">Thread Notify Callback</a>
+<a href="#image-load-notify-callback" class="h3">Image Load Notify Callback</a>
+<a href="#object-callbacks" class="h3">Object Callbacks</a>
+<a href="#minifilter-drivers" class="h2">Minifilter Drivers</a>
+<a href="#registry-callbacks" class="h2">Registry Callbacks</a>
+<a href="#kernel-patch-protection-patchguard" class="h2">Kernel Patch Protection (PatchGuard)</a>
+<a href="#hypervisor-protected-code-integrity-hvci" class="h2">Hypervisor-Protected Code Integrity (HVCI)</a>
+<a href="#credential-guard" class="h2">Credential Guard</a>
+<a href="#byovd-bring-your-own-vulnerable-driver" class="h2">BYOVD - Bring Your Own Vulnerable Driver</a>
+<a href="#removing-kernel-callbacks-with-kernel-access" class="h2">Removing Kernel Callbacks (With Kernel Access)</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

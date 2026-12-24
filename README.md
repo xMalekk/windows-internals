@@ -4,11 +4,19 @@ A structured, progressive set of notes covering Windows internals, endpoint dete
 
 These notes assume basic familiarity with C programming and x86-64 assembly. Each chapter builds on the previous one.
 
+> **Read it as a course site:** [**xmalekk.github.io/windows-internals**](https://xmalekk.github.io/windows-internals/) - a guided, cross-linked field manual with a proper reading flow. The Markdown in this repo is the source.
+
 ---
 
 ## Table of Contents
 
-### Foundation — Understanding Windows
+### Start Here
+
+| # | Topic | Description |
+|---|-------|-------------|
+| 00 | [Introduction: The Descent](00-introduction.md) | Why this is a descent, how to read it, prerequisites, lab setup, rules of engagement |
+
+### Foundation - Understanding Windows
 
 | # | Topic | Description |
 |---|-------|-------------|
@@ -18,17 +26,17 @@ These notes assume basic familiarity with C programming and x86-64 assembly. Eac
 | 04 | [DLLs & The Loader](04-dlls-and-loading.md) | How DLLs work, search order, IAT, PEB_LDR_DATA, DLL hijacking |
 | 05 | [Windows APIs & The Syscall Path](05-windows-apis-and-syscalls.md) | Win32 → ntdll → syscall → kernel, calling conventions, the SSDT |
 
-### Defensive Landscape — How EDRs Work
+### Defensive Landscape - How EDRs Work
 
 | # | Topic | Description |
 |---|-------|-------------|
 | 06 | [EDR Architecture](06-edr-architecture.md) | Components, user-mode agent, kernel driver, cloud analytics |
 | 07 | [User-Mode Hooking](07-user-mode-hooks.md) | Inline hooks, trampoline hooks, IAT hooks, how EDRs instrument ntdll |
 | 08 | [Kernel-Mode Defenses](08-kernel-defenses.md) | Kernel callbacks, minifilters, object callbacks, Kernel Patch Protection |
-| 09 | [ETW — Event Tracing for Windows](09-etw.md) | Providers, consumers, sessions, Threat Intelligence provider, .NET/AMSI events |
+| 09 | [ETW - Event Tracing for Windows](09-etw.md) | Providers, consumers, sessions, Threat Intelligence provider, .NET/AMSI events |
 | 10 | [AMSI & Script-Level Defenses](10-amsi.md) | How AMSI works, scan flow, PowerShell integration, CLM |
 
-### Offensive Tradecraft — Evasion Techniques
+### Offensive Tradecraft - Evasion Techniques
 
 | # | Topic | Description |
 |---|-------|-------------|
@@ -49,7 +57,7 @@ These notes assume basic familiarity with C programming and x86-64 assembly. Eac
 | 20 | [Initial Access & Delivery](20-initial-access.md) | Phishing, HTML smuggling, DLL sideloading, ISO/LNK, MotW bypass |
 | 21 | [Post-Exploitation Tradecraft](21-post-exploitation.md) | LOLBins, PPID spoofing, token manipulation, credential dumping, lateral movement |
 
-### Next Steps — Exploit Development Foundations
+### Next Steps - Exploit Development Foundations
 
 | # | Topic | Description |
 |---|-------|-------------|
@@ -59,16 +67,17 @@ These notes assume basic familiarity with C programming and x86-64 assembly. Eac
 
 | File | Description |
 |------|-------------|
+| [Glossary](glossary.md) | A working vocabulary for the whole course |
 | [Resources](resources.md) | Books, courses, tools, blogs, practice labs |
 
 ---
 
 ## How to Use These Notes
 
-1. **Read sequentially** — each chapter assumes knowledge from the previous ones
-2. **Try the code** — snippets are meant to be compiled and tested (in a lab, not production)
-3. **Build a lab** — use Windows VMs with a debugger (x64dbg, WinDbg) and an EDR trial
-4. **Read source code** — tools listed in Resources have open-source implementations of every technique
+1. **Read sequentially** - each chapter assumes knowledge from the previous ones
+2. **Try the code** - snippets are meant to be compiled and tested (in a lab, not production)
+3. **Build a lab** - use Windows VMs with a debugger (x64dbg, WinDbg) and an EDR trial
+4. **Read source code** - tools listed in Resources have open-source implementations of every technique
 
 ## Lab Setup
 

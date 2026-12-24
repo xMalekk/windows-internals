@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EDR Architecture · Malek Abbes</title>
+<meta name="description" content="Components: user-mode agent, kernel driver, cloud analytics, structural weaknesses.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html" class="active"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="05-windows-apis-and-syscalls.html">&#8592; Windows APIs &amp; The Syscall Path</a><a href="07-user-mode-hooks.html">User-Mode Hooking &#8594;</a></nav>
+  <span class="kicker">Part II · THE DEFENSIVE LANDSCAPE · Chapter 06 &middot; 9 min read</span>
+  <h1>EDR Architecture</h1>
+  <article class="prose">
+<h2 id="what-is-an-edr">What Is an EDR?</h2>
+<p>An EDR (Endpoint Detection and Response) is a security product that monitors, detects, and responds to threats on an endpoint (workstation, server). Unlike traditional antivirus that relies primarily on file signatures, EDR monitors behavior - it watches what programs do, not just what they look like.</p>
+<p>Major EDR products: CrowdStrike Falcon, SentinelOne, Microsoft Defender for Endpoint, Carbon Black, Elastic EDR, Cortex XDR, Cybereason, Sophos Intercept X.</p>
+<h2 id="components">Components</h2>
+<p>An EDR has components in every layer of the system:</p>
+<div class="diagram"><div class="diagram-cap">Where an EDR lives - every layer of the system</div><ul class="tree"><li><span class="t hl">Cloud Backend</span> <span class="d">threat intel, ML models, dashboards, automated response</span></li><li><span class="t">Endpoint</span><ul><li><span class="t">User Mode</span><ul><li><span class="t">EDR Agent Process</span> <span class="d">the main service</span><ul><li><span class="t">manages hooks &amp; monitoring</span></li><li><span class="t">processes kernel telemetry</span></li><li><span class="t">runs local detection rules</span></li><li><span class="t">talks to the cloud</span></li><li><span class="t">executes response (kill, isolate)</span></li></ul></li><li><span class="t">EDR DLL</span> <span class="d">injected into every process</span><ul><li><span class="t hl">hooks ntdll.dll functions</span></li><li><span class="t">monitors AMSI scans</span></li><li><span class="t">reports to the agent</span></li></ul></li></ul></li><li><span class="t">Kernel Mode</span><ul><li><span class="t">EDR Kernel Driver (.sys)</span><ul><li><span class="t">kernel callbacks</span> <span class="d">process, thread, image</span></li><li><span class="t">object callbacks</span> <span class="d">handle monitoring</span></li><li><span class="t">filesystem minifilter</span></li><li><span class="t">network filter (WFP)</span></li><li><span class="t">registry callbacks</span></li><li><span class="t">ETW consumer</span></li><li><span class="t">tamper protection</span></li></ul></li></ul></li></ul></li></ul></div>
+
+<h2 id="user-mode-component-the-injected-dll">User-Mode Component: The Injected DLL</h2>
+<p>When a new process starts, the EDR's kernel driver gets notified (via <code>PsSetCreateProcessNotifyRoutineEx</code>). The kernel driver or the user-mode agent then injects the EDR's DLL into the new process.</p>
+<p>Once loaded, the EDR DLL:</p>
+<ol>
+<li><strong>Hooks ntdll.dll functions</strong> - patches critical functions with jumps to the EDR's handler code</li>
+<li><strong>Monitors API calls</strong> - logs every hooked call with its arguments, call stack, and thread context</li>
+<li><strong>Applies detection rules</strong> - checks for suspicious patterns (RWX allocation, remote thread creation, etc.)</li>
+<li><strong>Reports telemetry</strong> - sends data back to the agent process via shared memory, named pipes, or ETW</li>
+</ol>
+<h3 id="what-gets-hooked">What Gets Hooked</h3>
+<p>The EDR doesn't hook everything - that would be too expensive. It targets the most security-relevant functions:</p>
+<p><strong>Process/Thread:</strong></p>
+<ul>
+<li><code>NtCreateProcess</code> / <code>NtCreateUserProcess</code></li>
+<li><code>NtCreateThreadEx</code></li>
+<li><code>NtOpenProcess</code></li>
+<li><code>NtOpenThread</code></li>
+<li><code>NtSuspendThread</code> / <code>NtResumeThread</code></li>
+<li><code>NtQueueApcThread</code> / <code>NtQueueApcThreadEx</code></li>
+<li><code>NtSetContextThread</code></li>
+</ul>
+<p><strong>Memory:</strong></p>
+<ul>
+<li><code>NtAllocateVirtualMemory</code></li>
+<li><code>NtProtectVirtualMemory</code></li>
+<li><code>NtWriteVirtualMemory</code></li>
+<li><code>NtReadVirtualMemory</code></li>
+<li><code>NtMapViewOfSection</code></li>
+<li><code>NtCreateSection</code></li>
+</ul>
+<p><strong>Other:</strong></p>
+<ul>
+<li><code>NtCreateFile</code></li>
+<li><code>NtLoadDriver</code></li>
+<li><code>LdrLoadDll</code> (internal - DLL loading)</li>
+<li><code>NtSetInformationThread</code> (hide thread from debugger)</li>
+</ul>
+<h3 id="dll-injection-methods-used-by-edrs">DLL Injection Methods Used by EDRs</h3>
+<p>EDRs use different methods to get their DLL into every process:</p>
+<ol>
+<li><strong>AppInit_DLLs</strong> - old method, loads into every GUI process</li>
+<li><strong>Image File Execution Options</strong> - registry-based, can target specific processes</li>
+<li><strong>Kernel-mode APC injection</strong> - inject during process creation (before the process runs)</li>
+<li><strong><code>PsSetLoadImageNotifyRoutine</code> + APC</strong> - the kernel driver detects ntdll loading and injects the EDR DLL via APC</li>
+</ol>
+<p>The kernel APC method is most common in modern EDRs. The DLL is loaded very early - often before the application's own DLLs, making it hard to avoid.</p>
+<h2 id="user-mode-component-the-agent-process">User-Mode Component: The Agent Process</h2>
+<p>The main EDR service runs as a protected process (PPL) or with anti-tamper mechanisms:</p>
+<div class="diagram"><div class="diagram-cap">The agent process correlates and responds</div><ul class="tree"><li><span class="t">EDR Agent Process</span><ul><li><span class="t">receives telemetry</span> <span class="d">from injected DLLs and the kernel driver</span></li><li><span class="t">correlates events</span> <span class="d">e.g. RWX alloc &rarr; write shellcode &rarr; remote thread into another process</span></li><li><span class="t">runs behavioural rules &amp; ML models</span></li><li><span class="t">sends events to the cloud</span></li><li><span class="t">receives threat-intel updates</span></li><li><span class="t">takes response actions</span><ul><li><span class="t">kill the process</span></li><li><span class="t">quarantine the file</span></li><li><span class="t">isolate the endpoint</span></li><li><span class="t">collect forensics</span></li></ul></li></ul></li></ul></div>
+
+<h3 id="tamper-protection">Tamper Protection</h3>
+<p>EDR agents protect themselves against termination:</p>
+<ul>
+<li>Run as <strong>Protected Process Light (PPL)</strong> - kernel prevents opening handles with terminate access</li>
+<li><strong>Kernel driver watchdog</strong> - driver monitors the agent process and restarts it if killed</li>
+<li><strong>Service recovery</strong> - Windows service manager restarts the service on failure</li>
+<li><strong>Object callbacks</strong> - kernel driver filters <code>OpenProcess</code> calls targeting the agent, stripping dangerous access rights</li>
+</ul>
+<p>Killing an EDR agent from user mode requires a kernel-mode exploit or a BYOVD (Bring Your Own Vulnerable Driver) attack.</p>
+<h2 id="kernel-mode-component-the-driver">Kernel-Mode Component: The Driver</h2>
+<p>The EDR kernel driver runs in Ring 0 with full system access. It can't be tampered with from user mode (unless you exploit a vulnerability).</p>
+<h3 id="kernel-callbacks">Kernel Callbacks</h3>
+<p>The most important detection mechanism. The kernel notifies the driver when security-relevant events occur:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Process creation/termination</span>
+<span class="n">PsSetCreateProcessNotifyRoutineEx</span><span class="p">(</span><span class="n">ProcessNotifyCallback</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">);</span>
+<span class="c1">// Called EVERY time any process is created or exits</span>
+<span class="c1">// Receives: process ID, parent process ID, image path, command line</span>
+
+<span class="c1">// Thread creation</span>
+<span class="n">PsSetCreateThreadNotifyRoutine</span><span class="p">(</span><span class="n">ThreadNotifyCallback</span><span class="p">);</span>
+<span class="c1">// Called when any thread is created in any process</span>
+
+<span class="c1">// Image load (DLL/EXE)</span>
+<span class="n">PsSetLoadImageNotifyRoutine</span><span class="p">(</span><span class="n">ImageLoadCallback</span><span class="p">);</span>
+<span class="c1">// Called when any EXE or DLL is loaded</span>
+<span class="c1">// Receives: image path, process ID, image base address, image size</span>
+
+<span class="c1">// Handle operations</span>
+<span class="n">ObRegisterCallbacks</span><span class="p">(</span><span class="o">&amp;</span><span class="n">CallbackRegistration</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">RegistrationHandle</span><span class="p">);</span>
+<span class="c1">// Called when any process/thread handle is opened</span>
+<span class="c1">// Can STRIP access rights from the handle before returning it</span>
+<span class="c1">// This is how EDRs prevent tools from getting full access to lsass.exe</span>
+</code></pre></div>
+
+<h3 id="object-callbacks-deep-dive">Object Callbacks - Deep Dive</h3>
+<p><code>ObRegisterCallbacks</code> is critical for EDR self-protection and credential theft prevention:</p>
+<div class="highlight"><pre><span></span><code><span class="n">OB_CALLBACK_REGISTRATION</span><span class="w"> </span><span class="n">reg</span><span class="p">;</span>
+<span class="n">OB_OPERATION_REGISTRATION</span><span class="w"> </span><span class="n">opReg</span><span class="p">[</span><span class="mi">2</span><span class="p">];</span>
+
+<span class="c1">// Monitor process handle operations</span>
+<span class="n">opReg</span><span class="p">[</span><span class="mi">0</span><span class="p">].</span><span class="n">ObjectType</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">PsProcessType</span><span class="p">;</span>
+<span class="n">opReg</span><span class="p">[</span><span class="mi">0</span><span class="p">].</span><span class="n">Operations</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">OB_OPERATION_HANDLE_CREATE</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">OB_OPERATION_HANDLE_DUPLICATE</span><span class="p">;</span>
+<span class="n">opReg</span><span class="p">[</span><span class="mi">0</span><span class="p">].</span><span class="n">PreOperation</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ProcessHandleCallback</span><span class="p">;</span>
+
+<span class="c1">// Monitor thread handle operations</span>
+<span class="n">opReg</span><span class="p">[</span><span class="mi">1</span><span class="p">].</span><span class="n">ObjectType</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">PsThreadType</span><span class="p">;</span>
+<span class="n">opReg</span><span class="p">[</span><span class="mi">1</span><span class="p">].</span><span class="n">Operations</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">OB_OPERATION_HANDLE_CREATE</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">OB_OPERATION_HANDLE_DUPLICATE</span><span class="p">;</span>
+<span class="n">opReg</span><span class="p">[</span><span class="mi">1</span><span class="p">].</span><span class="n">PreOperation</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ThreadHandleCallback</span><span class="p">;</span>
+
+<span class="n">OB_PREOP_CALLBACK_STATUS</span><span class="w"> </span><span class="nf">ProcessHandleCallback</span><span class="p">(</span><span class="n">PVOID</span><span class="w"> </span><span class="n">context</span><span class="p">,</span><span class="w"> </span><span class="n">POB_PRE_OPERATION_INFORMATION</span><span class="w"> </span><span class="n">info</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">IsTargetProtected</span><span class="p">(</span><span class="n">info</span><span class="o">-&gt;</span><span class="n">Object</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// Strip dangerous access rights</span>
+<span class="w">        </span><span class="n">info</span><span class="o">-&gt;</span><span class="n">Parameters</span><span class="o">-&gt;</span><span class="n">CreateHandleInformation</span><span class="p">.</span><span class="n">DesiredAccess</span><span class="w"> </span><span class="o">&amp;=</span><span class="w"> </span>
+<span class="w">            </span><span class="o">~</span><span class="p">(</span><span class="n">PROCESS_VM_READ</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">PROCESS_VM_WRITE</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">PROCESS_CREATE_THREAD</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">OB_PREOP_SUCCESS</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>When Mimikatz tries <code>OpenProcess(PROCESS_ALL_ACCESS, lsass_pid)</code>, the callback strips the access rights, and Mimikatz gets a handle that can't read memory - credential dumping fails.</p>
+<h3 id="filesystem-minifilter">Filesystem Minifilter</h3>
+<p>Monitors all file I/O on the system:</p>
+<div class="highlight"><pre><span></span><code><span class="n">FLT_PREOP_CALLBACK_STATUS</span><span class="w"> </span><span class="nf">PreCreateCallback</span><span class="p">(</span>
+<span class="w">    </span><span class="n">PFLT_CALLBACK_DATA</span><span class="w"> </span><span class="n">Data</span><span class="p">,</span>
+<span class="w">    </span><span class="n">PCFLT_RELATED_OBJECTS</span><span class="w"> </span><span class="n">FltObjects</span><span class="p">,</span>
+<span class="w">    </span><span class="n">PVOID</span><span class="w"> </span><span class="o">*</span><span class="n">CompletionContext</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="c1">// Check the file being created/opened</span>
+<span class="w">    </span><span class="n">UNICODE_STRING</span><span class="w"> </span><span class="n">fileName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Data</span><span class="o">-&gt;</span><span class="n">Iopb</span><span class="o">-&gt;</span><span class="n">TargetFileObject</span><span class="o">-&gt;</span><span class="n">FileName</span><span class="p">;</span>
+
+<span class="w">    </span><span class="c1">// Scan file contents on write</span>
+<span class="w">    </span><span class="c1">// Block known malware</span>
+<span class="w">    </span><span class="c1">// Log suspicious file access patterns</span>
+
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">FLT_PREOP_SUCCESS_WITH_CALLBACK</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>This is how EDR catches malware written to disk, detects suspicious file access (reading SAM/NTDS.dit), and quarantines malicious files.</p>
+<h3 id="network-filter-wfp">Network Filter (WFP)</h3>
+<p>Windows Filtering Platform callbacks let the driver inspect and block network connections:</p>
+<div class="highlight"><pre><span></span><code>Monitors:
+  - Outbound connections to known-malicious IPs
+  - Unusual ports or protocols
+  - DNS queries to suspicious domains
+  - Network scanning behavior
+  - Beaconing patterns (regular-interval callbacks to C2)
+</code></pre></div>
+
+<h3 id="registry-callbacks">Registry Callbacks</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CmRegisterCallbackEx</span><span class="p">(</span><span class="n">RegistryCallback</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">Altitude</span><span class="p">,</span><span class="w"> </span><span class="n">DriverObject</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">Cookie</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// Called on registry operations:</span>
+<span class="c1">// - Creating/deleting keys</span>
+<span class="c1">// - Setting/deleting values</span>
+<span class="c1">// - Monitoring persistence locations (Run keys, Services, etc.)</span>
+</code></pre></div>
+
+<p>Monitors for persistence mechanisms like adding run keys, creating services, registering scheduled tasks, etc.</p>
+<h2 id="the-detection-pipeline">The Detection Pipeline</h2>
+<p>When something happens on the endpoint, it flows through the detection pipeline:</p>
+<div class="diagram"><div class="diagram-cap">The detection pipeline</div><div class="flow down"><div class="node">Event occurs<span class="ns">API call, file write, process creation</span></div><span class="arr">&#9660;</span><div class="node">Telemetry collection<span class="ns">hooks, callbacks, ETW</span></div><span class="arr">&#9660;</span><div class="node">Local analysis <span class="ns">agent process</span><ul><li>signature matching</li><li>behavioural rules</li><li>ML anomaly detection</li><li>heuristics (entropy, code shape)</li></ul></div><span class="arr">&#9660;</span><div class="node">Cloud analysis <span class="ns">deep inspection</span><ul><li>threat-intel correlation</li><li>sandbox detonation</li><li>cross-customer correlation</li><li>heavier ML models</li></ul></div><span class="arr">&#9660;</span><div class="node hl">Decision <ul><li>Allow (clean)</li><li>Alert (notify SOC)</li><li>Block + respond (kill, quarantine, isolate)</li></ul></div></div></div>
+
+<h2 id="telemetry-vs-detection">Telemetry vs Detection</h2>
+<p><strong>Telemetry</strong> is raw data: "process X called NtAllocateVirtualMemory with RWX protection."</p>
+<p><strong>Detection</strong> is the conclusion: "process X is injecting shellcode based on the telemetry pattern."</p>
+<p>An EDR might collect telemetry on everything but only alert on specific patterns. This is important for evasion: reducing telemetry (syscalls, unhooking) prevents the EDR from seeing what you did, while behavioral evasion (module stomping, sleep obfuscation) makes what it does see look benign.</p>
+<h2 id="edr-weaknesses">EDR Weaknesses</h2>
+<h3 id="visibility-gaps">Visibility Gaps</h3>
+<ol>
+<li><strong>Pre-hook window</strong> - between process creation and EDR DLL injection, there's a brief window where hooks aren't in place. Early Bird injection exploits this.</li>
+<li><strong>Unhooked functions</strong> - EDRs don't hook everything. If a function isn't hooked, it's invisible.</li>
+<li><strong>Direct syscalls</strong> - bypass all user-mode hooks. The kernel sees the call but the user-mode analysis doesn't.</li>
+<li><strong>Kernel limitations</strong> - kernel callbacks provide less detail than user-mode hooks (no full argument logging in some cases).</li>
+</ol>
+<h3 id="performance-constraints">Performance Constraints</h3>
+<p>EDRs have to balance security with performance. They can't:</p>
+<ul>
+<li>Hook every single function (too slow)</li>
+<li>Scan all memory continuously (too CPU-intensive)</li>
+<li>Log every API call's full arguments (too much data)</li>
+<li>Hold up process creation for deep analysis (users notice lag)</li>
+</ul>
+<h3 id="evasion-surface">Evasion Surface</h3>
+<div class="highlight"><pre><span></span><code>Layer:                          Evasion:
+User-mode hooks                → Direct/indirect syscalls, unhooking
+User-mode DLL                  → Reflective loading (no DLL injection detection)
+Kernel callbacks                → Limited evasion from user mode
+Object callbacks                → BYOVD to remove callbacks
+Filesystem minifilter           → Fileless attack (never touch disk)
+Network filter                  → Encrypted C2, domain fronting, DNS tunneling
+Memory scanning                 → Sleep obfuscation, module stomping
+Call stack analysis             → Call stack spoofing, indirect syscalls
+Behavioral rules                → Varying attack patterns, living off the land
+</code></pre></div>
+
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>EDR operates at three levels: injected DLL (user mode), agent process, and kernel driver</li>
+<li>User-mode hooks intercept API calls in ntdll - this is the primary bypass target</li>
+<li>Kernel callbacks provide un-bypassable (from user mode) visibility into process, thread, and image events</li>
+<li>Object callbacks strip access rights - this is how EDR protects lsass and itself</li>
+<li>The detection pipeline correlates telemetry locally and in the cloud</li>
+<li>EDR has structural weaknesses: the pre-hook window, performance limits, and the user/kernel boundary</li>
+<li>Effective evasion targets multiple layers simultaneously - syscalls alone aren't enough if behavioral detection catches the pattern</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="05-windows-apis-and-syscalls.html"><span class="dir">&#8592; Previous</span><span class="ttl">Windows APIs &amp; The Syscall Path</span></a><a class="next" href="07-user-mode-hooks.html"><span class="dir">Next &#8594;</span><span class="ttl">User-Mode Hooking</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#what-is-an-edr" class="h2">What Is an EDR?</a>
+<a href="#components" class="h2">Components</a>
+<a href="#user-mode-component-the-injected-dll" class="h2">User-Mode Component: The Injected DLL</a>
+<a href="#what-gets-hooked" class="h3">What Gets Hooked</a>
+<a href="#dll-injection-methods-used-by-edrs" class="h3">DLL Injection Methods Used by EDRs</a>
+<a href="#user-mode-component-the-agent-process" class="h2">User-Mode Component: The Agent Process</a>
+<a href="#tamper-protection" class="h3">Tamper Protection</a>
+<a href="#kernel-mode-component-the-driver" class="h2">Kernel-Mode Component: The Driver</a>
+<a href="#kernel-callbacks" class="h3">Kernel Callbacks</a>
+<a href="#object-callbacks-deep-dive" class="h3">Object Callbacks - Deep Dive</a>
+<a href="#filesystem-minifilter" class="h3">Filesystem Minifilter</a>
+<a href="#network-filter-wfp" class="h3">Network Filter (WFP)</a>
+<a href="#registry-callbacks" class="h3">Registry Callbacks</a>
+<a href="#the-detection-pipeline" class="h2">The Detection Pipeline</a>
+<a href="#telemetry-vs-detection" class="h2">Telemetry vs Detection</a>
+<a href="#edr-weaknesses" class="h2">EDR Weaknesses</a>
+<a href="#visibility-gaps" class="h3">Visibility Gaps</a>
+<a href="#performance-constraints" class="h3">Performance Constraints</a>
+<a href="#evasion-surface" class="h3">Evasion Surface</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

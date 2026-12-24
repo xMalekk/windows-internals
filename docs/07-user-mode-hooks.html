@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>User-Mode Hooking · Malek Abbes</title>
+<meta name="description" content="Inline, trampoline and IAT hooks, and how EDRs instrument ntdll.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html" class="active"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="06-edr-architecture.html">&#8592; EDR Architecture</a><a href="08-kernel-defenses.html">Kernel-Mode Defenses &#8594;</a></nav>
+  <span class="kicker">Part II · THE DEFENSIVE LANDSCAPE · Chapter 07 &middot; 7 min read</span>
+  <h1>User-Mode Hooking</h1>
+  <article class="prose">
+<p>User-mode hooking is the primary mechanism EDRs use to monitor API calls. Understanding how hooks work is essential for understanding how to bypass them.</p>
+<h2 id="types-of-hooks">Types of Hooks</h2>
+<h3 id="inline-hooks-detour-hooks">Inline Hooks (Detour Hooks)</h3>
+<p>The most common type used by EDRs. The first few bytes of a function are overwritten with a <code>JMP</code> to the EDR's handler.</p>
+<p><strong>Before hooking (clean function):</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nl">NtAllocateVirtualMemory:</span>
+<span class="w">  </span><span class="err">4</span><span class="nf">C</span><span class="w"> </span><span class="mi">8</span><span class="no">B</span><span class="w"> </span><span class="no">D1</span><span class="w">           </span><span class="no">mov</span><span class="w"> </span><span class="no">r10</span><span class="p">,</span><span class="w"> </span><span class="no">rcx</span><span class="w">         </span><span class="c1">; save 1st arg</span>
+<span class="w">  </span><span class="nf">B8</span><span class="w"> </span><span class="mi">18</span><span class="w"> </span><span class="mi">00</span><span class="w"> </span><span class="mi">00</span><span class="w"> </span><span class="mi">00</span><span class="w">     </span><span class="no">mov</span><span class="w"> </span><span class="no">eax</span><span class="p">,</span><span class="w"> </span><span class="mi">0x18</span><span class="w">        </span><span class="c1">; syscall number</span>
+<span class="w">  </span><span class="nf">F6</span><span class="w"> </span><span class="mi">04</span><span class="w"> </span><span class="mi">25</span><span class="w"> </span><span class="mi">08</span><span class="w"> </span><span class="mi">03</span><span class="w"> </span><span class="no">FE</span><span class="w">  </span><span class="no">test</span><span class="w"> </span><span class="no">byte</span><span class="w"> </span><span class="no">ptr</span><span class="w"> </span><span class="p">[...],</span><span class="w"> </span><span class="mi">1</span>
+<span class="w">  </span><span class="err">7</span><span class="nf">F</span><span class="w"> </span><span class="mi">75</span><span class="w"> </span><span class="mi">03</span><span class="w">           </span><span class="no">jne</span><span class="w">  </span><span class="err">+</span><span class="mi">3</span>
+<span class="w">  </span><span class="err">0</span><span class="nf">F</span><span class="w"> </span><span class="mi">05</span><span class="w">              </span><span class="no">syscall</span>
+<span class="w">  </span><span class="nf">C3</span><span class="w">                 </span><span class="no">ret</span>
+</code></pre></div>
+
+<p><strong>After EDR hooks it:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nl">NtAllocateVirtualMemory:</span>
+<span class="w">  </span><span class="nf">E9</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w">     </span><span class="no">jmp</span><span class="w">  </span><span class="no">EDR_Handler</span><span class="w">     </span><span class="c1">; 5-byte relative jump</span>
+<span class="w">  </span><span class="err">00</span><span class="w"> </span><span class="err">00</span><span class="w"> </span><span class="err">00</span><span class="w">           </span><span class="err">(</span><span class="nf">leftover</span><span class="w"> </span><span class="no">garbage</span><span class="w"> </span><span class="no">from</span><span class="w"> </span><span class="no">overwritten</span><span class="w"> </span><span class="no">bytes</span><span class="p">)</span>
+<span class="w">  </span><span class="err">7</span><span class="nf">F</span><span class="w"> </span><span class="mi">75</span><span class="w"> </span><span class="mi">03</span><span class="w">           </span><span class="no">jne</span><span class="w">  </span><span class="err">+</span><span class="mi">3</span>
+<span class="w">  </span><span class="err">0</span><span class="nf">F</span><span class="w"> </span><span class="mi">05</span><span class="w">              </span><span class="no">syscall</span>
+<span class="w">  </span><span class="nf">C3</span><span class="w">                 </span><span class="no">ret</span>
+</code></pre></div>
+
+<p>The first instruction is replaced with a <code>JMP</code> (opcode <code>0xE9</code>, followed by a 4-byte relative offset). This redirects execution to the EDR's code.</p>
+<h3 id="how-the-edr-handler-works">How the EDR Handler Works</h3>
+<div class="highlight"><pre><span></span><code>1. Program calls NtAllocateVirtualMemory
+2. JMP redirects to EDR_Handler
+3. EDR_Handler:
+   a. Log the call (caller, arguments, call stack)
+   b. Check for suspicious patterns:
+      - Is the caller from unbacked memory?
+      - Is it requesting RWX protection?
+      - Is it allocating in another process?
+   c. Decision:
+      - If suspicious → block (return error) or alert
+      - If benign → continue
+4. Execute the ORIGINAL instructions (saved before hooking)
+5. JMP back to NtAllocateVirtualMemory + 5 (after the hook)
+6. Syscall executes normally
+7. Return to caller
+</code></pre></div>
+
+<h3 id="the-trampoline">The Trampoline</h3>
+<p>The original bytes that were overwritten need to be preserved so the real function can still execute. This is called the <strong>trampoline</strong>:</p>
+<div class="highlight"><pre><span></span><code>Original bytes (saved by EDR):
+  4C 8B D1           mov r10, rcx
+  B8 18 00 00 00     mov eax, 0x18
+
+Trampoline:
+  4C 8B D1           mov r10, rcx       ; execute original instructions
+  B8 18 00 00 00     mov eax, 0x18
+  E9 XX XX XX XX     jmp NtAllocateVirtualMemory + 8  ; jump back past the hook
+
+EDR Handler flow:
+  Log and analyze → Call trampoline → Returns to original function after hook
+</code></pre></div>
+
+<h3 id="detecting-inline-hooks">Detecting Inline Hooks</h3>
+<p>You can detect hooks by checking if functions start with a <code>JMP</code> instruction:</p>
+<div class="highlight"><pre><span></span><code><span class="n">BYTE</span><span class="w"> </span><span class="o">*</span><span class="n">funcAddr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">GetProcAddress</span><span class="p">(</span><span class="n">GetModuleHandle</span><span class="p">(</span><span class="s">"ntdll.dll"</span><span class="p">),</span><span class="w"> </span><span class="s">"NtAllocateVirtualMemory"</span><span class="p">);</span>
+
+<span class="c1">// Check for JMP (0xE9) or MOV RAX + JMP RAX pattern</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">funcAddr</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xE9</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"Function is hooked with relative JMP!</span><span class="se">\n</span><span class="s">"</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">int32_t</span><span class="w"> </span><span class="n">offset</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">*</span><span class="p">(</span><span class="kt">int32_t</span><span class="o">*</span><span class="p">)(</span><span class="n">funcAddr</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="p">);</span>
+<span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"Hook target: 0x%p</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">funcAddr</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">5</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">offset</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="c1">// Some EDRs use: mov rax, &lt;addr&gt;; jmp rax (for far jumps)</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">funcAddr</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0x48</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">funcAddr</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xB8</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"Function is hooked with MOV RAX + JMP RAX!</span><span class="se">\n</span><span class="s">"</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">uint64_t</span><span class="w"> </span><span class="n">hookAddr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">*</span><span class="p">(</span><span class="kt">uint64_t</span><span class="o">*</span><span class="p">)(</span><span class="n">funcAddr</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">2</span><span class="p">);</span>
+<span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"Hook target: 0x%llX</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">hookAddr</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="c1">// Clean function starts with: mov r10, rcx (4C 8B D1)</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">funcAddr</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0x4C</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">funcAddr</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0x8B</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">funcAddr</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xD1</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"Function appears clean (starts with mov r10, rcx)</span><span class="se">\n</span><span class="s">"</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<h3 id="hook-variations">Hook Variations</h3>
+<p><strong>Relative JMP (5 bytes):</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nf">E9</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w">    </span><span class="c1">; jmp rel32 - can reach ±2GB from hook location</span>
+</code></pre></div>
+
+<p><strong>Absolute JMP via register (12 bytes):</strong></p>
+<div class="highlight"><pre><span></span><code><span class="err">48</span><span class="w"> </span><span class="nf">B8</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w">    </span><span class="c1">; mov rax, imm64</span>
+<span class="nf">FF</span><span class="w"> </span><span class="no">E0</span><span class="w">                             </span><span class="c1">; jmp rax</span>
+</code></pre></div>
+
+<p>Used when the EDR's handler is more than 2GB away in memory.</p>
+<p><strong>Push + RET (14 bytes):</strong></p>
+<div class="highlight"><pre><span></span><code><span class="err">68</span><span class="w"> </span><span class="nf">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w">                    </span><span class="c1">; push low 32 bits</span>
+<span class="nf">C7</span><span class="w"> </span><span class="mi">44</span><span class="w"> </span><span class="mi">24</span><span class="w"> </span><span class="mi">04</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w"> </span><span class="no">XX</span><span class="w">          </span><span class="c1">; mov [rsp+4], high 32 bits</span>
+<span class="nf">C3</span><span class="w">                                </span><span class="c1">; ret (pops address and jumps)</span>
+</code></pre></div>
+
+<p><strong>INT 3 breakpoint (1 byte):</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nf">CC</span><span class="w">    </span><span class="c1">; int 3 - triggers exception, EDR catches it in the exception handler</span>
+</code></pre></div>
+
+<p>Stealthier because it only overwrites one byte, but slower due to exception handling overhead.</p>
+<h2 id="iat-hooking">IAT Hooking</h2>
+<p>Instead of patching the function itself, the Import Address Table entry is modified:</p>
+<div class="highlight"><pre><span></span><code>Normal IAT:
+  [CreateFileA] → 0x7FFB0E012345  (real address in kernel32)
+
+Hooked IAT:
+  [CreateFileA] → 0x7FFA99001000  (EDR handler address)
+</code></pre></div>
+
+<p><strong>Advantages:</strong> Doesn't modify code - the function itself is untouched.</p>
+<p><strong>Disadvantages:</strong> Only catches calls made through the IAT. Direct calls to the function address bypass the hook:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Through IAT (hooked):</span>
+<span class="n">CreateFileA</span><span class="p">(</span><span class="s">"test.txt"</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span><span class="w">  </span><span class="c1">// Goes through IAT → EDR catches it</span>
+
+<span class="c1">// Direct call (bypasses IAT hook):</span>
+<span class="k">typedef</span><span class="w"> </span><span class="n">HANDLE</span><span class="w"> </span><span class="p">(</span><span class="n">WINAPI</span><span class="w"> </span><span class="o">*</span><span class="n">pCreateFileA</span><span class="p">)(</span><span class="n">LPCSTR</span><span class="p">,</span><span class="w"> </span><span class="n">DWORD</span><span class="p">,</span><span class="w"> </span><span class="n">DWORD</span><span class="p">,</span><span class="w"> </span><span class="n">LPSECURITY_ATTRIBUTES</span><span class="p">,</span><span class="w"> </span><span class="n">DWORD</span><span class="p">,</span><span class="w"> </span><span class="n">DWORD</span><span class="p">,</span><span class="w"> </span><span class="n">HANDLE</span><span class="p">);</span>
+<span class="n">pCreateFileA</span><span class="w"> </span><span class="n">myCreateFile</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">pCreateFileA</span><span class="p">)</span><span class="n">GetProcAddress</span><span class="p">(</span><span class="n">GetModuleHandle</span><span class="p">(</span><span class="s">"kernel32.dll"</span><span class="p">),</span><span class="w"> </span><span class="s">"CreateFileA"</span><span class="p">);</span>
+<span class="n">myCreateFile</span><span class="p">(</span><span class="s">"test.txt"</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span><span class="w">  </span><span class="c1">// Direct call → skips IAT</span>
+</code></pre></div>
+
+<p>IAT hooking is less common in modern EDRs because inline hooking catches everything.</p>
+<h2 id="eat-hooking">EAT Hooking</h2>
+<p>The Export Address Table can be hooked to redirect <code>GetProcAddress</code> results:</p>
+<div class="highlight"><pre><span></span><code>Normal EAT:
+  kernel32!CreateFileA → RVA 0x12345 → actual function
+
+Hooked EAT:
+  kernel32!CreateFileA → RVA 0xABCDE → EDR handler
+</code></pre></div>
+
+<p>Now when anyone calls <code>GetProcAddress(kernel32, "CreateFileA")</code>, they get the EDR's address instead. Rare in practice.</p>
+<h2 id="what-edrs-typically-hook">What EDRs Typically Hook</h2>
+<p>Not every function is hooked - that would destroy performance. Each EDR has a different hook list, but common targets:</p>
+<h3 id="high-priority-almost-always-hooked">High-Priority (Almost Always Hooked)</h3>
+<div class="highlight"><pre><span></span><code>NtAllocateVirtualMemory    - memory allocation
+NtProtectVirtualMemory     - memory permission changes
+NtWriteVirtualMemory       - writing to another process
+NtCreateThreadEx           - thread creation
+NtOpenProcess              - getting process handles
+NtMapViewOfSection         - section mapping (injection)
+NtCreateSection            - section creation
+NtQueueApcThreadEx         - APC injection
+</code></pre></div>
+
+<h3 id="medium-priority-often-hooked">Medium-Priority (Often Hooked)</h3>
+<div class="highlight"><pre><span></span><code>NtSetContextThread         - thread hijacking
+NtSuspendThread            - thread manipulation
+NtResumeThread             - thread manipulation
+NtCreateFile               - file operations
+NtReadVirtualMemory        - reading another process (credential dumping)
+NtOpenThread               - thread handle access
+LdrLoadDll                 - DLL loading
+</code></pre></div>
+
+<h3 id="varies-by-edr">Varies by EDR</h3>
+<div class="highlight"><pre><span></span><code>NtCreateUserProcess        - process creation
+NtSetInformationThread     - hiding threads from debugger
+NtQuerySystemInformation   - process enumeration
+NtDeviceIoControlFile      - device I/O (driver communication)
+RtlCreateUserThread        - alternative thread creation
+NtCreateProcessEx          - alternative process creation
+</code></pre></div>
+
+<h2 id="identifying-which-functions-are-hooked">Identifying Which Functions Are Hooked</h2>
+<p>Enumerate all Nt functions in ntdll and check each one:</p>
+<div class="highlight"><pre><span></span><code><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;windows.h&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;stdio.h&gt;</span>
+
+<span class="kt">void</span><span class="w"> </span><span class="nf">EnumerateHooks</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">HMODULE</span><span class="w"> </span><span class="n">ntdll</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GetModuleHandle</span><span class="p">(</span><span class="s">"ntdll.dll"</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Get ntdll's export table</span>
+<span class="w">    </span><span class="n">PIMAGE_DOS_HEADER</span><span class="w"> </span><span class="n">dos</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_DOS_HEADER</span><span class="p">)</span><span class="n">ntdll</span><span class="p">;</span>
+<span class="w">    </span><span class="n">PIMAGE_NT_HEADERS</span><span class="w"> </span><span class="n">nt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_NT_HEADERS</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">ntdll</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">dos</span><span class="o">-&gt;</span><span class="n">e_lfanew</span><span class="p">);</span>
+<span class="w">    </span><span class="n">PIMAGE_EXPORT_DIRECTORY</span><span class="w"> </span><span class="n">exports</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_EXPORT_DIRECTORY</span><span class="p">)(</span>
+<span class="w">        </span><span class="p">(</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">ntdll</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">nt</span><span class="o">-&gt;</span><span class="n">OptionalHeader</span><span class="p">.</span><span class="n">DataDirectory</span><span class="p">[</span><span class="mi">0</span><span class="p">].</span><span class="n">VirtualAddress</span><span class="p">);</span>
+
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="o">*</span><span class="n">names</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD</span><span class="o">*</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">ntdll</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">exports</span><span class="o">-&gt;</span><span class="n">AddressOfNames</span><span class="p">);</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="o">*</span><span class="n">functions</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD</span><span class="o">*</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">ntdll</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">exports</span><span class="o">-&gt;</span><span class="n">AddressOfFunctions</span><span class="p">);</span>
+<span class="w">    </span><span class="n">WORD</span><span class="w"> </span><span class="o">*</span><span class="n">ordinals</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">WORD</span><span class="o">*</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">ntdll</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">exports</span><span class="o">-&gt;</span><span class="n">AddressOfNameOrdinals</span><span class="p">);</span>
+
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">exports</span><span class="o">-&gt;</span><span class="n">NumberOfNames</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">char</span><span class="w"> </span><span class="o">*</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="kt">char</span><span class="o">*</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">ntdll</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">names</span><span class="p">[</span><span class="n">i</span><span class="p">]);</span>
+
+<span class="w">        </span><span class="c1">// Only check Nt* functions (Zw* are kernel-mode equivalents)</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">name</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="sc">'N'</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">name</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="sc">'t'</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="n">BYTE</span><span class="w"> </span><span class="o">*</span><span class="n">func</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">ntdll</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">functions</span><span class="p">[</span><span class="n">ordinals</span><span class="p">[</span><span class="n">i</span><span class="p">]];</span>
+
+<span class="w">            </span><span class="c1">// Check if first bytes are a JMP (hooked)</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">func</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xE9</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">func</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xE8</span><span class="w"> </span><span class="o">||</span>
+<span class="w">                </span><span class="p">(</span><span class="n">func</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0x48</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">func</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xB8</span><span class="p">)</span><span class="w"> </span><span class="o">||</span>
+<span class="w">                </span><span class="p">(</span><span class="n">func</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xFF</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">func</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0x25</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">                </span><span class="n">printf</span><span class="p">(</span><span class="s">"[HOOKED] %s</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">);</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">            </span><span class="c1">// Check if it starts with mov r10, rcx (clean syscall stub)</span>
+<span class="w">            </span><span class="k">else</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">func</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0x4C</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">func</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0x8B</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">func</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xD1</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">                </span><span class="c1">// Clean - not hooked</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<h2 id="the-hooking-process">The Hooking Process</h2>
+<p>How the EDR installs hooks when a new process starts:</p>
+<div class="highlight"><pre><span></span><code>1. New process created
+2. Kernel callback fires (PsSetCreateProcessNotifyRoutineEx)
+3. EDR kernel driver queues an APC into the new process
+4. APC executes early in process initialization
+5. EDR DLL is loaded (via LdrLoadDll call in the APC)
+6. EDR DLL's initialization code:
+   a. Enumerates ntdll's export table
+   b. For each target function:
+      - Save original bytes (for the trampoline)
+      - Allocate memory near the function (for the trampoline)
+      - Overwrite first bytes with JMP to handler
+   c. Register exception handlers (for breakpoint-based hooks)
+   d. Set up communication channel to the agent process
+7. Process continues normal initialization
+8. All Nt function calls now go through EDR handlers
+</code></pre></div>
+
+<h2 id="race-conditions">Race Conditions</h2>
+<p>There's a window between process creation and hook installation where no hooks are active:</p>
+<div class="diagram"><div class="diagram-cap">The pre-hook window (exploited by Early Bird injection)</div><div class="flow"><div class="node">Process creation</div><span class="arr">&#8594;</span><div class="node">EDR DLL loaded</div><span class="arr">&#8594;</span><div class="node hl">Hooks installed</div><span class="arr">&#8594;</span><div class="node">Normal execution</div></div><p style="font-size:13px;color:var(--muted);margin-top:8px">No hooks are active between process creation and hook installation - the window Early Bird injection abuses.</p></div>
+
+<p><strong>Early Bird injection</strong> exploits this by queuing an APC that runs before the EDR's APC:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Create process suspended</span>
+<span class="n">CreateProcess</span><span class="p">(</span><span class="s">"svchost.exe"</span><span class="p">,</span><span class="w"> </span><span class="p">...,</span><span class="w"> </span><span class="n">CREATE_SUSPENDED</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span>
+
+<span class="c1">// Queue APC IMMEDIATELY (before EDR gets a chance)</span>
+<span class="n">QueueUserAPC</span><span class="p">(</span><span class="n">shellcode_addr</span><span class="p">,</span><span class="w"> </span><span class="n">hThread</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+
+<span class="c1">// Resume - APC runs before EDR hooks are installed</span>
+<span class="n">ResumeThread</span><span class="p">(</span><span class="n">hThread</span><span class="p">);</span>
+</code></pre></div>
+
+<p>Modern EDRs mitigate this by hooking from the kernel driver before the first user-mode APC runs, but the timing window can still be exploited in some configurations.</p>
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>Inline hooks replace the first bytes of a function with a JMP to the EDR handler</li>
+<li>The trampoline preserves the original bytes so the real function can still execute</li>
+<li>Hooks can be detected by checking if functions start with JMP instructions instead of <code>mov r10, rcx</code></li>
+<li>IAT hooks only catch calls through the import table - direct calls bypass them</li>
+<li>EDRs focus hooks on high-value functions: memory allocation, protection changes, thread creation, process access</li>
+<li>There's a race condition between process creation and hook installation - Early Bird injection exploits this</li>
+<li>Understanding what's hooked and what isn't guides which evasion techniques to use</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="06-edr-architecture.html"><span class="dir">&#8592; Previous</span><span class="ttl">EDR Architecture</span></a><a class="next" href="08-kernel-defenses.html"><span class="dir">Next &#8594;</span><span class="ttl">Kernel-Mode Defenses</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#types-of-hooks" class="h2">Types of Hooks</a>
+<a href="#inline-hooks-detour-hooks" class="h3">Inline Hooks (Detour Hooks)</a>
+<a href="#how-the-edr-handler-works" class="h3">How the EDR Handler Works</a>
+<a href="#the-trampoline" class="h3">The Trampoline</a>
+<a href="#detecting-inline-hooks" class="h3">Detecting Inline Hooks</a>
+<a href="#hook-variations" class="h3">Hook Variations</a>
+<a href="#iat-hooking" class="h2">IAT Hooking</a>
+<a href="#eat-hooking" class="h2">EAT Hooking</a>
+<a href="#what-edrs-typically-hook" class="h2">What EDRs Typically Hook</a>
+<a href="#high-priority-almost-always-hooked" class="h3">High-Priority (Almost Always Hooked)</a>
+<a href="#medium-priority-often-hooked" class="h3">Medium-Priority (Often Hooked)</a>
+<a href="#varies-by-edr" class="h3">Varies by EDR</a>
+<a href="#identifying-which-functions-are-hooked" class="h2">Identifying Which Functions Are Hooked</a>
+<a href="#the-hooking-process" class="h2">The Hooking Process</a>
+<a href="#race-conditions" class="h2">Race Conditions</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

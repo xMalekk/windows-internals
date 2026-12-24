@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Glossary · Malek Abbes</title>
+<meta name="description" content="A working vocabulary for the whole course.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html" class="active"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="22-exploit-dev-foundations.html">&#8592; Exploit Development Foundations</a><a href="resources.html">Resources &#8594;</a></nav>
+  <span class="kicker">Reference &middot; 5 min read</span>
+  <h1>Glossary</h1>
+  <article class="prose">
+<p>A working vocabulary for the course. These are the terms the chapters assume you already hold in your head. Definitions are deliberately short; the chapters are where they earn their meaning.</p>
+<h2 id="core-windows">Core Windows</h2>
+<p><strong>Ring 0 / Ring 3</strong> - The CPU privilege levels Windows uses. Ring 0 is kernel mode (full access to hardware and memory); Ring 3 is user mode, where applications run under restrictions. The whole descent of this course is from Ring 3 toward Ring 0.</p>
+<p><strong>ntdll.dll</strong> - The lowest user-mode library. It holds the thin stubs that issue <code>syscall</code> instructions to cross into the kernel. Almost every EDR's user-mode visibility is built on watching ntdll.</p>
+<p><strong>Syscall / System Service Number (SSN)</strong> - A syscall is the instruction that transfers control from user mode to the kernel. The SSN is the index into the kernel's System Service Descriptor Table (SSDT) that selects <em>which</em> kernel routine runs. SSNs vary between Windows builds.</p>
+<p><strong>PEB (Process Environment Block)</strong> - A user-mode structure describing the current process: loaded modules, heap, image base, and more. Readable without any API call, which makes it a favourite for both enumeration and evasion.</p>
+<p><strong>TEB (Thread Environment Block)</strong> - The per-thread counterpart to the PEB, reachable through the <code>GS</code> segment register. Holds the thread's stack bounds, last-error value, and a pointer back to the PEB.</p>
+<p><strong>Handle</strong> - An opaque reference to a kernel object (a process, thread, file, token, section). Access rights are baked into the handle at creation and checked by the kernel on every use.</p>
+<p><strong>Token</strong> - The kernel object that carries a process or thread's security identity: the user SID, group SIDs, and privileges. Manipulating tokens is the heart of privilege work in post-exploitation.</p>
+<h2 id="binaries-and-loading">Binaries and loading</h2>
+<p><strong>PE (Portable Executable)</strong> - The file format of Windows <code>.exe</code>, <code>.dll</code>, and <code>.sys</code> files. Its headers describe sections, imports, exports, and relocations - the blueprint the loader follows.</p>
+<p><strong>IAT (Import Address Table)</strong> - The table the loader fills with the resolved addresses of functions a module imports. Overwriting IAT entries is one classic way to hook, and reading it is how tools map what a binary calls.</p>
+<p><strong>Relocations</strong> - Fix-ups the loader applies so a module can run at a base address other than its preferred one. Essential background for position-independent code.</p>
+<p><strong>DLL search order</strong> - The sequence Windows follows to locate a DLL by name. Misorderings and missing DLLs enable hijacking and sideloading.</p>
+<p><strong>Position-Independent Code (PIC)</strong> - Code that runs correctly regardless of where it is loaded in memory, resolving its own imports at runtime. The defining property of shellcode.</p>
+<h2 id="detection-machinery">Detection machinery</h2>
+<p><strong>EDR (Endpoint Detection and Response)</strong> - A security product that collects behavioural telemetry from endpoints, correlates it, and flags or blocks malicious activity. Combines a user-mode agent, a kernel driver, and cloud analytics.</p>
+<p><strong>User-mode hook</strong> - A redirection placed at the start of a function (often in ntdll) so the EDR sees the call before the real code runs. Usually an inline <code>jmp</code> to EDR-controlled code.</p>
+<p><strong>Kernel callback</strong> - A notification the kernel delivers to registered drivers when security-relevant events occur (process/thread creation, image loads, handle operations). The backbone of modern EDR visibility and hard to evade from user mode.</p>
+<p><strong>Minifilter</strong> - A file-system filter driver. EDRs use minifilters to observe and control file operations.</p>
+<p><strong>ETW (Event Tracing for Windows)</strong> - A built-in high-performance tracing framework. The Microsoft-Windows-Threat-Intelligence provider in particular surfaces events that EDRs consume.</p>
+<p><strong>AMSI (Antimalware Scan Interface)</strong> - An interface that lets applications (PowerShell, WScript, .NET, Office macros) submit content to the registered antivirus for scanning just before execution - defeating simple obfuscation of scripts.</p>
+<p><strong>PPL (Protected Process Light)</strong> - A kernel-enforced protection level that restricts which processes can open a handle to a protected one, used to shield AV/EDR and LSASS.</p>
+<h2 id="offensive-tradecraft">Offensive tradecraft</h2>
+<p><strong>Shellcode</strong> - Self-contained position-independent machine code delivered and executed in a target process, typically to stage a larger payload or a C2 beacon.</p>
+<p><strong>Loader</strong> - The code responsible for getting a payload into memory and executing it: allocating, decrypting, and triggering the shellcode while minimising detectable artefacts.</p>
+<p><strong>Process injection</strong> - Running code in the address space of another process. Variants include classic <code>CreateRemoteThread</code>, APC queuing, thread hijacking, section mapping, early-bird, and process hollowing.</p>
+<p><strong>Direct syscall</strong> - Issuing the <code>syscall</code> instruction from your own code using a resolved SSN, bypassing any user-mode hook placed on ntdll's stub.</p>
+<p><strong>Indirect syscall</strong> - Like a direct syscall, but the <code>syscall</code> instruction is reached by jumping into ntdll's own gadget, so the return address points back inside ntdll and the call stack looks legitimate.</p>
+<p><strong>Hell's Gate / Halo's Gate / Tartarus' Gate</strong> - A family of techniques for resolving SSNs dynamically at runtime, including when neighbouring stubs are hooked.</p>
+<p><strong>Unhooking</strong> - Restoring the original, un-instrumented bytes of a hooked module (from disk, KnownDlls, or a fresh suspended process) to remove an EDR's user-mode hooks.</p>
+<p><strong>Call-stack spoofing</strong> - Forging or desynchronising a thread's call stack so that stack-walking detections see a benign chain of return addresses instead of the real one.</p>
+<p><strong>Sleep obfuscation</strong> - Encrypting a beacon's memory and masking its presence while it waits between check-ins (e.g. Ekko, Foliage, Gargoyle), defeating memory scanners that catch sleeping implants.</p>
+<p><strong>Module stomping / DLL hollowing</strong> - Overwriting the code of a legitimately loaded DLL with your payload so it executes from memory that is backed by a trusted file on disk.</p>
+<p><strong>C2 (Command and Control)</strong> - The infrastructure and protocol an operator uses to control compromised hosts. A <em>beacon</em> or <em>implant</em> is the agent on the host; <em>malleable profiles</em>, <em>redirectors</em>, and <em>domain fronting</em> shape and hide its traffic.</p>
+<p><strong>LOLBin (Living-off-the-Land Binary)</strong> - A signed, trusted binary already present on Windows that can be abused to execute code or move data, letting an operator avoid dropping their own tools.</p>
+<p><strong>MotW (Mark of the Web)</strong> - The <code>Zone.Identifier</code> tag Windows applies to files downloaded from the internet, triggering extra scrutiny. Bypassing MotW is a recurring theme in initial access.</p>
+<h2 id="exploit-development">Exploit development</h2>
+<p><strong>DEP (Data Execution Prevention)</strong> - Marks memory as non-executable so injected data cannot run as code, forcing attackers toward code-reuse techniques.</p>
+<p><strong>ASLR (Address Space Layout Randomisation)</strong> - Randomises module and stack/heap base addresses so attackers cannot rely on fixed locations; defeated with an information leak.</p>
+<p><strong>ROP (Return-Oriented Programming)</strong> - Chaining small existing code fragments ("gadgets") ending in <code>ret</code> to perform arbitrary computation without injecting new executable code - the standard answer to DEP.</p>
+<p><strong>SEH (Structured Exception Handling)</strong> - Windows' exception-dispatch mechanism; historically abused by overwriting handler pointers on the stack, now guarded by SafeSEH and SEHOP.</p>
+  </article>
+  <nav class="pager"><a class="prev" href="22-exploit-dev-foundations.html"><span class="dir">&#8592; Previous</span><span class="ttl">Exploit Development Foundations</span></a><a class="next" href="resources.html"><span class="dir">Next &#8594;</span><span class="ttl">Resources</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#core-windows" class="h2">Core Windows</a>
+<a href="#binaries-and-loading" class="h2">Binaries and loading</a>
+<a href="#detection-machinery" class="h2">Detection machinery</a>
+<a href="#offensive-tradecraft" class="h2">Offensive tradecraft</a>
+<a href="#exploit-development" class="h2">Exploit development</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

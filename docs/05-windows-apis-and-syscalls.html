@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Windows APIs & The Syscall Path · Malek Abbes</title>
+<meta name="description" content="Win32 to ntdll to syscall to kernel, calling conventions, the SSDT.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html" class="active"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="04-dlls-and-loading.html">&#8592; DLLs &amp; The Loader</a><a href="06-edr-architecture.html">EDR Architecture &#8594;</a></nav>
+  <span class="kicker">Part I · FOUNDATIONS · Chapter 05 &middot; 7 min read</span>
+  <h1>Windows APIs &amp; The Syscall Path</h1>
+  <article class="prose">
+<h2 id="the-api-layers">The API Layers</h2>
+<p>When your program calls a Windows API, it passes through multiple layers before reaching the kernel:</p>
+<div class="diagram"><div class="diagram-cap">The path of a Windows API call to the kernel</div><div class="flow down"><div class="node">Your code</div><span class="arr">&#9660;</span><div class="node">Win32 API<span class="ns">kernel32 / kernelbase - CreateFileA(), friendly &amp; documented</span></div><span class="arr">&#9660;</span><div class="node">NT API<span class="ns">ntdll - NtCreateFile(), low-level</span></div><span class="arr">&#9660;</span><div class="node hl">syscall instruction<span class="ns">CPU goes Ring 3 &rarr; Ring 0</span></div><span class="arr">&#9660;</span><div class="node">Kernel (ntoskrnl.exe)<span class="ns">System Service Dispatcher &rarr; IoCreateFile()</span></div></div></div>
+
+<h3 id="layer-1-win32-api-kernel32dll">Layer 1: Win32 API (kernel32.dll)</h3>
+<p>The documented, friendly API. What Microsoft tells developers to use.</p>
+<div class="highlight"><pre><span></span><code><span class="n">HANDLE</span><span class="w"> </span><span class="n">hFile</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CreateFileA</span><span class="p">(</span>
+<span class="w">    </span><span class="s">"C:</span><span class="se">\\</span><span class="s">test.txt"</span><span class="p">,</span><span class="w">          </span><span class="c1">// filename</span>
+<span class="w">    </span><span class="n">GENERIC_READ</span><span class="p">,</span><span class="w">            </span><span class="c1">// access</span>
+<span class="w">    </span><span class="mi">0</span><span class="p">,</span><span class="w">                       </span><span class="c1">// share mode</span>
+<span class="w">    </span><span class="nb">NULL</span><span class="p">,</span><span class="w">                    </span><span class="c1">// security</span>
+<span class="w">    </span><span class="n">OPEN_EXISTING</span><span class="p">,</span><span class="w">           </span><span class="c1">// disposition</span>
+<span class="w">    </span><span class="n">FILE_ATTRIBUTE_NORMAL</span><span class="p">,</span><span class="w">   </span><span class="c1">// flags</span>
+<span class="w">    </span><span class="nb">NULL</span><span class="w">                     </span><span class="c1">// template</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p><code>CreateFileA</code> in kernel32.dll:</p>
+<ol>
+<li>Converts the ANSI string to Unicode</li>
+<li>Sets up parameters</li>
+<li>Calls <code>NtCreateFile</code> in ntdll.dll</li>
+</ol>
+<h3 id="layer-2-nt-api-ntdlldll">Layer 2: NT API (ntdll.dll)</h3>
+<p>Lower-level, fewer abstractions. Uses native NT types (<code>UNICODE_STRING</code>, <code>OBJECT_ATTRIBUTES</code>).</p>
+<div class="highlight"><pre><span></span><code><span class="n">NTSTATUS</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">NtCreateFile</span><span class="p">(</span>
+<span class="w">    </span><span class="o">&amp;</span><span class="n">hFile</span><span class="p">,</span>
+<span class="w">    </span><span class="n">GENERIC_READ</span><span class="p">,</span>
+<span class="w">    </span><span class="o">&amp;</span><span class="n">oa</span><span class="p">,</span><span class="w">                     </span><span class="c1">// OBJECT_ATTRIBUTES</span>
+<span class="w">    </span><span class="o">&amp;</span><span class="n">iosb</span><span class="p">,</span><span class="w">                   </span><span class="c1">// IO_STATUS_BLOCK</span>
+<span class="w">    </span><span class="nb">NULL</span><span class="p">,</span><span class="w">                    </span><span class="c1">// allocation size</span>
+<span class="w">    </span><span class="n">FILE_ATTRIBUTE_NORMAL</span><span class="p">,</span>
+<span class="w">    </span><span class="mi">0</span><span class="p">,</span><span class="w">                       </span><span class="c1">// share access</span>
+<span class="w">    </span><span class="n">FILE_OPEN</span><span class="p">,</span><span class="w">               </span><span class="c1">// disposition</span>
+<span class="w">    </span><span class="mi">0</span><span class="p">,</span><span class="w">                       </span><span class="c1">// create options</span>
+<span class="w">    </span><span class="nb">NULL</span><span class="p">,</span><span class="w">                    </span><span class="c1">// EA buffer</span>
+<span class="w">    </span><span class="mi">0</span><span class="w">                        </span><span class="c1">// EA length</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>These functions are the <strong>syscall stubs</strong> - each one is just a few instructions that set up the syscall number and execute the <code>syscall</code> instruction.</p>
+<h3 id="layer-3-the-syscall">Layer 3: The Syscall</h3>
+<p>The actual transition to kernel mode:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">; ntdll!NtCreateFile on x64:</span>
+<span class="nl">NtCreateFile:</span>
+<span class="w">    </span><span class="nf">mov</span><span class="w"> </span><span class="no">r10</span><span class="p">,</span><span class="w"> </span><span class="no">rcx</span><span class="w">              </span><span class="c1">; move 1st arg to r10 (syscall convention)</span>
+<span class="w">    </span><span class="nf">mov</span><span class="w"> </span><span class="no">eax</span><span class="p">,</span><span class="w"> </span><span class="mi">0x55</span><span class="w">             </span><span class="c1">; syscall number for NtCreateFile</span>
+<span class="w">    </span><span class="nf">test</span><span class="w"> </span><span class="no">byte</span><span class="w"> </span><span class="no">ptr</span><span class="w"> </span><span class="p">[</span><span class="mi">7</span><span class="no">FFE0308h</span><span class="p">],</span><span class="w"> </span><span class="mi">1</span><span class="w">  </span><span class="c1">; check SystemCall type</span>
+<span class="w">    </span><span class="nf">jne</span><span class="w">  </span><span class="no">use_int2e</span><span class="w">            </span><span class="c1">; fallback to int 2Eh if needed</span>
+<span class="w">    </span><span class="nf">syscall</span><span class="w">                   </span><span class="c1">; fast syscall - transitions to Ring 0</span>
+<span class="w">    </span><span class="nf">ret</span>
+</code></pre></div>
+
+<p>The <code>syscall</code> instruction:</p>
+<ol>
+<li>Saves the return address (RIP) to RCX</li>
+<li>Saves RFLAGS to R11</li>
+<li>Loads the kernel's code segment and instruction pointer from the MSR registers</li>
+<li>CPU switches to Ring 0</li>
+<li>Jumps to <code>KiSystemCall64</code> in the kernel</li>
+</ol>
+<h3 id="layer-4-kernel-dispatch">Layer 4: Kernel Dispatch</h3>
+<p><code>KiSystemCall64</code> in ntoskrnl.exe:</p>
+<ol>
+<li>Saves user-mode register state</li>
+<li>Looks up the syscall number (EAX) in the <strong>SSDT (System Service Descriptor Table)</strong></li>
+<li>Calls the corresponding kernel function</li>
+<li>Returns the result via <code>sysret</code> instruction</li>
+</ol>
+<h2 id="the-ssdt-system-service-descriptor-table">The SSDT - System Service Descriptor Table</h2>
+<p>The SSDT is a table in kernel memory that maps syscall numbers to kernel functions:</p>
+<div class="highlight"><pre><span></span><code>SSDT:
+  [0x00] → NtAccessCheck
+  [0x01] → NtWorkerFactoryWorkerReady
+  [0x02] → NtAcceptConnectPort
+  ...
+  [0x18] → NtAllocateVirtualMemory
+  ...
+  [0x55] → NtCreateFile
+  ...
+</code></pre></div>
+
+<p>Old rootkits hooked the SSDT by replacing function pointers with their own. Modern Windows prevents this with <strong>Kernel Patch Protection (PatchGuard)</strong>, which detects and BSODs the system if the SSDT is modified.</p>
+<h2 id="calling-conventions">Calling Conventions</h2>
+<h3 id="x64-windows-calling-convention-microsoft-abi">x64 Windows Calling Convention (Microsoft ABI)</h3>
+<div class="highlight"><pre><span></span><code>First 4 integer/pointer arguments:  RCX, RDX, R8, R9
+First 4 float arguments:            XMM0, XMM1, XMM2, XMM3
+Additional arguments:               pushed on stack (right to left)
+Return value:                        RAX
+
+Caller must allocate 32 bytes of "shadow space" on the stack
+for the callee to save register arguments.
+
+Volatile (caller-saved):    RAX, RCX, RDX, R8, R9, R10, R11
+Non-volatile (callee-saved): RBX, RBP, RDI, RSI, R12-R15, RSP
+</code></pre></div>
+
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// C code:</span>
+<span class="n">NtCreateFile</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hFile</span><span class="p">,</span><span class="w"> </span><span class="n">GENERIC_READ</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">oa</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">iosb</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">FILE_OPEN</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+
+<span class="c1">// Assembly (first 4 args in registers, rest on stack):</span>
+<span class="n">mov</span><span class="w"> </span><span class="n">rcx</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">hFile</span><span class="w">       </span><span class="p">;</span><span class="w"> </span><span class="n">arg1</span>
+<span class="n">mov</span><span class="w"> </span><span class="n">rdx</span><span class="p">,</span><span class="w"> </span><span class="n">GENERIC_READ</span><span class="w"> </span><span class="p">;</span><span class="w"> </span><span class="n">arg2</span>
+<span class="n">mov</span><span class="w"> </span><span class="n">r8</span><span class="p">,</span><span class="w">  </span><span class="o">&amp;</span><span class="n">oa</span><span class="w">          </span><span class="p">;</span><span class="w"> </span><span class="n">arg3</span>
+<span class="n">mov</span><span class="w"> </span><span class="n">r9</span><span class="p">,</span><span class="w">  </span><span class="o">&amp;</span><span class="n">iosb</span><span class="w">        </span><span class="p">;</span><span class="w"> </span><span class="n">arg4</span>
+<span class="n">push</span><span class="w"> </span><span class="mi">0</span><span class="w">                </span><span class="p">;</span><span class="w"> </span><span class="n">arg11</span><span class="w"> </span><span class="p">(</span><span class="n">pushed</span><span class="w"> </span><span class="n">right</span><span class="w"> </span><span class="n">to</span><span class="w"> </span><span class="n">left</span><span class="p">)</span>
+<span class="n">push</span><span class="w"> </span><span class="mi">0</span><span class="w">                </span><span class="p">;</span><span class="w"> </span><span class="n">arg10</span>
+<span class="n">push</span><span class="w"> </span><span class="mi">0</span><span class="w">                </span><span class="p">;</span><span class="w"> </span><span class="n">arg9</span>
+<span class="n">push</span><span class="w"> </span><span class="n">FILE_OPEN</span><span class="w">        </span><span class="p">;</span><span class="w"> </span><span class="n">arg8</span>
+<span class="n">push</span><span class="w"> </span><span class="mi">0</span><span class="w">                </span><span class="p">;</span><span class="w"> </span><span class="n">arg7</span>
+<span class="n">push</span><span class="w"> </span><span class="mi">0</span><span class="w">                </span><span class="p">;</span><span class="w"> </span><span class="n">arg6</span>
+<span class="n">push</span><span class="w"> </span><span class="mi">0</span><span class="w">                </span><span class="p">;</span><span class="w"> </span><span class="n">arg5</span>
+<span class="n">sub</span><span class="w"> </span><span class="n">rsp</span><span class="p">,</span><span class="w"> </span><span class="mi">32</span><span class="w">           </span><span class="p">;</span><span class="w"> </span><span class="n">shadow</span><span class="w"> </span><span class="n">space</span>
+<span class="n">call</span><span class="w"> </span><span class="n">NtCreateFile</span>
+</code></pre></div>
+
+<h3 id="syscall-convention">Syscall Convention</h3>
+<p>The syscall convention is slightly different:</p>
+<div class="highlight"><pre><span></span><code>Syscall number:      EAX
+First argument:      R10 (not RCX - syscall overwrites RCX with the return address)
+Remaining args:      RDX, R8, R9, stack
+</code></pre></div>
+
+<p>That's why every syscall stub starts with <code>mov r10, rcx</code> - it saves the first argument in R10 before the <code>syscall</code> instruction clobbers RCX.</p>
+<h2 id="common-api-pairs">Common API Pairs</h2>
+<p>Understanding which Win32 API maps to which NT function:</p>
+<table>
+<thead>
+<tr>
+<th>Win32 API (kernel32)</th>
+<th>NT API (ntdll)</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CreateFile</td>
+<td>NtCreateFile</td>
+<td>Open/create files</td>
+</tr>
+<tr>
+<td>ReadFile</td>
+<td>NtReadFile</td>
+<td>Read from file</td>
+</tr>
+<tr>
+<td>WriteFile</td>
+<td>NtWriteFile</td>
+<td>Write to file</td>
+</tr>
+<tr>
+<td>VirtualAlloc</td>
+<td>NtAllocateVirtualMemory</td>
+<td>Allocate memory</td>
+</tr>
+<tr>
+<td>VirtualProtect</td>
+<td>NtProtectVirtualMemory</td>
+<td>Change memory protection</td>
+</tr>
+<tr>
+<td>VirtualFree</td>
+<td>NtFreeVirtualMemory</td>
+<td>Free memory</td>
+</tr>
+<tr>
+<td>CreateProcess</td>
+<td>NtCreateUserProcess</td>
+<td>Create a process</td>
+</tr>
+<tr>
+<td>OpenProcess</td>
+<td>NtOpenProcess</td>
+<td>Get process handle</td>
+</tr>
+<tr>
+<td>ReadProcessMemory</td>
+<td>NtReadVirtualMemory</td>
+<td>Read another process's memory</td>
+</tr>
+<tr>
+<td>WriteProcessMemory</td>
+<td>NtWriteVirtualMemory</td>
+<td>Write to another process</td>
+</tr>
+<tr>
+<td>CreateThread</td>
+<td>NtCreateThreadEx</td>
+<td>Create a thread</td>
+</tr>
+<tr>
+<td>CreateRemoteThread</td>
+<td>NtCreateThreadEx</td>
+<td>Create thread in another process</td>
+</tr>
+<tr>
+<td>VirtualAllocEx</td>
+<td>NtAllocateVirtualMemory</td>
+<td>Allocate in another process</td>
+</tr>
+<tr>
+<td>VirtualProtectEx</td>
+<td>NtProtectVirtualMemory</td>
+<td>Change protection in another process</td>
+</tr>
+<tr>
+<td>QueueUserAPC</td>
+<td>NtQueueApcThread</td>
+<td>Queue APC to a thread</td>
+</tr>
+<tr>
+<td>CreateFileMapping</td>
+<td>NtCreateSection</td>
+<td>Create memory section</td>
+</tr>
+<tr>
+<td>MapViewOfFile</td>
+<td>NtMapViewOfSection</td>
+<td>Map section into process</td>
+</tr>
+</tbody>
+</table>
+<h2 id="undocumented-vs-documented">Undocumented vs Documented</h2>
+<p>Microsoft documents the Win32 API layer thoroughly. The NT API (ntdll functions starting with <code>Nt</code> or <code>Zw</code>) is partially documented - some functions are in the Windows Driver Kit docs, but many aren't officially documented.</p>
+<p>However, the NT API is stable across versions (syscall stubs change, but the function signatures rarely do). Offensive tools rely heavily on undocumented NT APIs because:</p>
+<ol>
+<li>They're lower level - fewer security checks and logging</li>
+<li>They're the last user-mode stop - no more layers between you and the kernel</li>
+<li>Calling them directly bypasses any hooks in kernel32/kernelbase</li>
+</ol>
+<h2 id="api-hashing">API Hashing</h2>
+<p>Shellcode can't have strings like <code>"LoadLibraryA"</code> visible - they'd be caught by static analysis. Instead, function names are pre-computed as hashes:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Hash function (example: DJB2)</span>
+<span class="n">DWORD</span><span class="w"> </span><span class="nf">hash</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="kt">char</span><span class="w"> </span><span class="o">*</span><span class="n">str</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">h</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">5381</span><span class="p">;</span>
+<span class="w">    </span><span class="k">while</span><span class="w"> </span><span class="p">(</span><span class="o">*</span><span class="n">str</span><span class="p">)</span>
+<span class="w">        </span><span class="n">h</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">((</span><span class="n">h</span><span class="w"> </span><span class="o">&lt;&lt;</span><span class="w"> </span><span class="mi">5</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">h</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="o">*</span><span class="n">str</span><span class="o">++</span><span class="p">;</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">h</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="c1">// Pre-computed:</span>
+<span class="c1">// hash("LoadLibraryA")  = 0x726774C</span>
+<span class="c1">// hash("GetProcAddress") = 0x7802F749</span>
+
+<span class="c1">// At runtime, shellcode walks the export table and hashes each name</span>
+<span class="c1">// until it finds a match</span>
+</code></pre></div>
+
+<p>This is called <strong>API hashing</strong> and is used by virtually all shellcode. Different hash algorithms are used (DJB2, CRC32, ROR13, custom) - if you can identify the algorithm, you can look up what functions the shellcode resolves.</p>
+<h2 id="dynamic-api-resolution">Dynamic API Resolution</h2>
+<p>Instead of importing functions normally (which shows them in the import table), malware resolves them at runtime:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Step 1: Get kernel32 base from PEB</span>
+<span class="n">HMODULE</span><span class="w"> </span><span class="n">hKernel32</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GetKernel32FromPEB</span><span class="p">();</span>
+
+<span class="c1">// Step 2: Find GetProcAddress by walking kernel32's export table</span>
+<span class="k">typedef</span><span class="w"> </span><span class="n">FARPROC</span><span class="w"> </span><span class="p">(</span><span class="n">WINAPI</span><span class="w"> </span><span class="o">*</span><span class="n">pGetProcAddress</span><span class="p">)(</span><span class="n">HMODULE</span><span class="p">,</span><span class="w"> </span><span class="n">LPCSTR</span><span class="p">);</span>
+<span class="n">pGetProcAddress</span><span class="w"> </span><span class="n">myGetProcAddress</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">FindExportByHash</span><span class="p">(</span><span class="n">hKernel32</span><span class="p">,</span><span class="w"> </span><span class="mh">0x7802F749</span><span class="p">);</span>
+
+<span class="c1">// Step 3: Find LoadLibraryA</span>
+<span class="k">typedef</span><span class="w"> </span><span class="n">HMODULE</span><span class="w"> </span><span class="p">(</span><span class="n">WINAPI</span><span class="w"> </span><span class="o">*</span><span class="n">pLoadLibraryA</span><span class="p">)(</span><span class="n">LPCSTR</span><span class="p">);</span>
+<span class="n">pLoadLibraryA</span><span class="w"> </span><span class="n">myLoadLibraryA</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">pLoadLibraryA</span><span class="p">)</span><span class="n">myGetProcAddress</span><span class="p">(</span><span class="n">hKernel32</span><span class="p">,</span><span class="w"> </span><span class="s">"LoadLibraryA"</span><span class="p">);</span>
+
+<span class="c1">// Step 4: Now you can load any DLL and resolve any function</span>
+<span class="n">HMODULE</span><span class="w"> </span><span class="n">hWs2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">myLoadLibraryA</span><span class="p">(</span><span class="s">"ws2_32.dll"</span><span class="p">);</span>
+<span class="c1">// ... resolve connect, send, recv, etc.</span>
+</code></pre></div>
+
+<p>The EXE's import table is clean - it doesn't import anything suspicious. All the interesting functions are resolved at runtime through pointer variables.</p>
+<h2 id="api-monitoring">API Monitoring</h2>
+<p>Beyond hooking, there are other ways APIs are monitored:</p>
+<h3 id="api-monitor-tool">API Monitor (Tool)</h3>
+<p>Hooks selected APIs and logs every call with arguments and return values. Useful for understanding what a program does:</p>
+<div class="highlight"><pre><span></span><code>CreateFileW("C:\Users\user\malware.dat", GENERIC_WRITE, ...)  → Handle 0x1C4
+WriteFile(0x1C4, buffer, 4096, ...)  → TRUE
+CloseHandle(0x1C4)  → TRUE
+</code></pre></div>
+
+<h3 id="debug-registers-hardware-breakpoints">Debug Registers (Hardware Breakpoints)</h3>
+<p>The CPU has 4 debug registers (DR0-DR3) that can set hardware breakpoints on specific addresses:</p>
+<div class="highlight"><pre><span></span><code>DR0 = address of NtAllocateVirtualMemory  → break when executed
+DR1 = address of NtProtectVirtualMemory   → break when executed
+DR7 = enable DR0 and DR1 as execution breakpoints
+</code></pre></div>
+
+<p>Hardware breakpoints don't modify code (unlike software breakpoints that insert <code>int 3</code>), so they're invisible to integrity checks. Some advanced EDRs use hardware breakpoints for monitoring.</p>
+<p><strong>Attackers also use hardware breakpoints</strong> for AMSI/ETW bypass - set a breakpoint on <code>AmsiScanBuffer</code>, and in the exception handler, modify the return value to "clean" and continue execution. No memory patching needed.</p>
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>APIs flow through layers: Win32 (kernel32) → NT (ntdll) → syscall → kernel</li>
+<li>ntdll syscall stubs are the last user-mode code before kernel transition - that's where EDR hooks</li>
+<li>Syscall numbers (SSNs) change per Windows version - offensive tools resolve them dynamically</li>
+<li>The calling convention difference matters: regular calls use RCX for arg1, syscalls use R10</li>
+<li>API hashing hides suspicious function names from static analysis</li>
+<li>Dynamic resolution at runtime keeps the import table clean</li>
+<li>The SSDT maps syscall numbers to kernel functions - it's protected by PatchGuard on modern Windows</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="04-dlls-and-loading.html"><span class="dir">&#8592; Previous</span><span class="ttl">DLLs &amp; The Loader</span></a><a class="next" href="06-edr-architecture.html"><span class="dir">Next &#8594;</span><span class="ttl">EDR Architecture</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#the-api-layers" class="h2">The API Layers</a>
+<a href="#layer-1-win32-api-kernel32dll" class="h3">Layer 1: Win32 API (kernel32.dll)</a>
+<a href="#layer-2-nt-api-ntdlldll" class="h3">Layer 2: NT API (ntdll.dll)</a>
+<a href="#layer-3-the-syscall" class="h3">Layer 3: The Syscall</a>
+<a href="#layer-4-kernel-dispatch" class="h3">Layer 4: Kernel Dispatch</a>
+<a href="#the-ssdt-system-service-descriptor-table" class="h2">The SSDT - System Service Descriptor Table</a>
+<a href="#calling-conventions" class="h2">Calling Conventions</a>
+<a href="#x64-windows-calling-convention-microsoft-abi" class="h3">x64 Windows Calling Convention (Microsoft ABI)</a>
+<a href="#syscall-convention" class="h3">Syscall Convention</a>
+<a href="#common-api-pairs" class="h2">Common API Pairs</a>
+<a href="#undocumented-vs-documented" class="h2">Undocumented vs Documented</a>
+<a href="#api-hashing" class="h2">API Hashing</a>
+<a href="#dynamic-api-resolution" class="h2">Dynamic API Resolution</a>
+<a href="#api-monitoring" class="h2">API Monitoring</a>
+<a href="#api-monitor-tool" class="h3">API Monitor (Tool)</a>
+<a href="#debug-registers-hardware-breakpoints" class="h3">Debug Registers (Hardware Breakpoints)</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

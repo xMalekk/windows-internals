@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The PE Format · Malek Abbes</title>
+<meta name="description" content="Portable Executable structure: sections, imports, exports, relocations.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html" class="active"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="02-processes-threads-memory.html">&#8592; Processes, Threads &amp; Memory</a><a href="04-dlls-and-loading.html">DLLs &amp; The Loader &#8594;</a></nav>
+  <span class="kicker">Part I · FOUNDATIONS · Chapter 03 &middot; 9 min read</span>
+  <h1>The PE Format</h1>
+  <article class="prose">
+<p>The Portable Executable (PE) format is the file format for executables (.exe), DLLs (.dll), drivers (.sys), and more on Windows. Understanding it is essential for injection, shellcode, and exploit development.</p>
+<h2 id="high-level-structure">High-Level Structure</h2>
+<div class="diagram"><div class="diagram-cap">PE file structure - headers, then sections</div><div class="stack"><div class="layer"><span class="lt">DOS Header</span><span class="ls">legacy MZ magic</span></div><div class="layer"><span class="lt">DOS Stub</span><span class="ls">"cannot be run in DOS mode"</span></div><div class="layer"><span class="lt">PE Signature</span><span class="ls">PE\0\0 (0x50450000)</span></div><div class="layer"><span class="lt">File Header (COFF)</span><span class="ls">machine type, section count, timestamp</span></div><div class="layer"><span class="lt">Optional Header</span><span class="ls">entry point, image base, subsystem, data directories</span></div><div class="layer"><span class="lt">Section Table</span><span class="ls">array of section headers</span></div><div class="boundary">&#9650; Headers &nbsp;&middot;&nbsp; Sections &#9660;</div><div class="layer accent"><span class="lt">.text</span><span class="ls">executable code</span></div><div class="layer"><span class="lt">.rdata</span><span class="ls">read-only data: imports, strings, constants</span></div><div class="layer"><span class="lt">.data</span><span class="ls">initialised read-write globals</span></div><div class="layer"><span class="lt">.bss</span><span class="ls">uninitialised data</span></div><div class="layer"><span class="lt">.rsrc</span><span class="ls">resources: icons, manifests, version info</span></div><div class="layer"><span class="lt">.reloc</span><span class="ls">relocation table (for ASLR)</span></div><div class="layer"><span class="lt">.edata / .idata</span><span class="ls">export / import tables</span></div></div></div>
+
+<h2 id="dos-header">DOS Header</h2>
+<div class="highlight"><pre><span></span><code><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">_IMAGE_DOS_HEADER</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">WORD</span><span class="w"> </span><span class="n">e_magic</span><span class="p">;</span><span class="w">          </span><span class="c1">// 0x5A4D ("MZ") - magic number</span>
+<span class="w">    </span><span class="c1">// ... 29 legacy fields ...</span>
+<span class="w">    </span><span class="n">LONG</span><span class="w"> </span><span class="n">e_lfanew</span><span class="p">;</span><span class="w">         </span><span class="c1">// Offset to PE signature - THIS IS THE IMPORTANT ONE</span>
+<span class="p">}</span><span class="w"> </span><span class="n">IMAGE_DOS_HEADER</span><span class="p">;</span>
+</code></pre></div>
+
+<p><code>e_lfanew</code> tells you where the actual PE header starts. To parse a PE:</p>
+<div class="highlight"><pre><span></span><code><span class="n">PIMAGE_DOS_HEADER</span><span class="w"> </span><span class="n">dos</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_DOS_HEADER</span><span class="p">)</span><span class="n">base</span><span class="p">;</span>
+<span class="n">PIMAGE_NT_HEADERS</span><span class="w"> </span><span class="n">nt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_NT_HEADERS</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">base</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">dos</span><span class="o">-&gt;</span><span class="n">e_lfanew</span><span class="p">);</span>
+</code></pre></div>
+
+<h2 id="pe-signature-and-file-header">PE Signature and File Header</h2>
+<div class="highlight"><pre><span></span><code><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">_IMAGE_NT_HEADERS64</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w">                   </span><span class="n">Signature</span><span class="p">;</span><span class="w">      </span><span class="c1">// 0x00004550 ("PE\0\0")</span>
+<span class="w">    </span><span class="n">IMAGE_FILE_HEADER</span><span class="w">       </span><span class="n">FileHeader</span><span class="p">;</span>
+<span class="w">    </span><span class="n">IMAGE_OPTIONAL_HEADER64</span><span class="w"> </span><span class="n">OptionalHeader</span><span class="p">;</span>
+<span class="p">}</span><span class="w"> </span><span class="n">IMAGE_NT_HEADERS64</span><span class="p">;</span>
+</code></pre></div>
+
+<p>The File Header:</p>
+<div class="highlight"><pre><span></span><code><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">_IMAGE_FILE_HEADER</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">WORD</span><span class="w">  </span><span class="n">Machine</span><span class="p">;</span><span class="w">              </span><span class="c1">// 0x8664 = x64, 0x14C = x86</span>
+<span class="w">    </span><span class="n">WORD</span><span class="w">  </span><span class="n">NumberOfSections</span><span class="p">;</span><span class="w">     </span><span class="c1">// how many sections (.text, .data, etc.)</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">TimeDateStamp</span><span class="p">;</span><span class="w">        </span><span class="c1">// compilation timestamp</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">PointerToSymbolTable</span><span class="p">;</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">NumberOfSymbols</span><span class="p">;</span>
+<span class="w">    </span><span class="n">WORD</span><span class="w">  </span><span class="n">SizeOfOptionalHeader</span><span class="p">;</span>
+<span class="w">    </span><span class="n">WORD</span><span class="w">  </span><span class="n">Characteristics</span><span class="p">;</span><span class="w">      </span><span class="c1">// flags: DLL, executable, etc.</span>
+<span class="p">}</span><span class="w"> </span><span class="n">IMAGE_FILE_HEADER</span><span class="p">;</span>
+</code></pre></div>
+
+<p><code>Characteristics</code> flags tell you what kind of PE this is:</p>
+<ul>
+<li><code>IMAGE_FILE_DLL</code> (0x2000) - it's a DLL</li>
+<li><code>IMAGE_FILE_EXECUTABLE_IMAGE</code> (0x0002) - it's executable</li>
+</ul>
+<h2 id="optional-header">Optional Header</h2>
+<p>Despite its name, it's not optional for executables. Contains the most useful fields:</p>
+<div class="highlight"><pre><span></span><code><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">_IMAGE_OPTIONAL_HEADER64</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">WORD</span><span class="w">  </span><span class="n">Magic</span><span class="p">;</span><span class="w">                    </span><span class="c1">// 0x20B = PE32+ (64-bit)</span>
+<span class="w">    </span><span class="n">BYTE</span><span class="w">  </span><span class="n">MajorLinkerVersion</span><span class="p">;</span>
+<span class="w">    </span><span class="n">BYTE</span><span class="w">  </span><span class="n">MinorLinkerVersion</span><span class="p">;</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">SizeOfCode</span><span class="p">;</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">SizeOfInitializedData</span><span class="p">;</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">SizeOfUninitializedData</span><span class="p">;</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">AddressOfEntryPoint</span><span class="p">;</span><span class="w">      </span><span class="c1">// ← RVA of entry point (main/DllMain)</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">BaseOfCode</span><span class="p">;</span>
+<span class="w">    </span><span class="n">ULONGLONG</span><span class="w"> </span><span class="n">ImageBase</span><span class="p">;</span><span class="w">            </span><span class="c1">// ← preferred load address</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">SectionAlignment</span><span class="p">;</span><span class="w">         </span><span class="c1">// alignment in memory (usually 0x1000)</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">FileAlignment</span><span class="p">;</span><span class="w">            </span><span class="c1">// alignment on disk (usually 0x200)</span>
+<span class="w">    </span><span class="c1">// ... version fields ...</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">SizeOfImage</span><span class="p">;</span><span class="w">              </span><span class="c1">// ← total size when loaded in memory</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">SizeOfHeaders</span><span class="p">;</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">CheckSum</span><span class="p">;</span>
+<span class="w">    </span><span class="n">WORD</span><span class="w">  </span><span class="n">Subsystem</span><span class="p">;</span><span class="w">                </span><span class="c1">// GUI, Console, Driver, etc.</span>
+<span class="w">    </span><span class="n">WORD</span><span class="w">  </span><span class="n">DllCharacteristics</span><span class="p">;</span><span class="w">       </span><span class="c1">// ← ASLR, DEP, CFG flags</span>
+<span class="w">    </span><span class="c1">// ... stack/heap sizes ...</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">NumberOfRvaAndSizes</span><span class="p">;</span>
+<span class="w">    </span><span class="n">IMAGE_DATA_DIRECTORY</span><span class="w"> </span><span class="n">DataDirectory</span><span class="p">[</span><span class="mi">16</span><span class="p">];</span><span class="w"> </span><span class="c1">// ← imports, exports, relocations, etc.</span>
+<span class="p">}</span><span class="w"> </span><span class="n">IMAGE_OPTIONAL_HEADER64</span><span class="p">;</span>
+</code></pre></div>
+
+<h3 id="key-fields">Key Fields</h3>
+<p><strong>AddressOfEntryPoint</strong> - the RVA (Relative Virtual Address) where execution starts. For an EXE, this is <code>main()</code>/<code>WinMain()</code>. For a DLL, this is <code>DllMain()</code>. In process hollowing, you modify the thread context to point to this after injecting your PE.</p>
+<p><strong>ImageBase</strong> - the preferred address where the PE wants to be loaded. With ASLR, it's usually loaded elsewhere, and relocations fix up the addresses.</p>
+<p><strong>DllCharacteristics</strong> - security flags:</p>
+<ul>
+<li><code>IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE</code> (0x0040) - ASLR enabled</li>
+<li><code>IMAGE_DLLCHARACTERISTICS_NX_COMPAT</code> (0x0100) - DEP/NX enabled</li>
+<li><code>IMAGE_DLLCHARACTERISTICS_NO_SEH</code> (0x0400) - no SEH (Structured Exception Handling)</li>
+<li><code>IMAGE_DLLCHARACTERISTICS_GUARD_CF</code> (0x4000) - Control Flow Guard enabled</li>
+</ul>
+<h2 id="rva-vs-va-vs-file-offset">RVA vs VA vs File Offset</h2>
+<p>Three different ways to reference locations in a PE:</p>
+<div class="highlight"><pre><span></span><code>File Offset - position in the file on disk
+RVA (Relative Virtual Address) - offset from the image base when loaded in memory
+VA (Virtual Address) - ImageBase + RVA = actual address in memory
+
+Example:
+  ImageBase = 0x7FF6F0000000
+  EntryPoint RVA = 0x1234
+  EntryPoint VA = 0x7FF6F0000000 + 0x1234 = 0x7FF6F0001234
+</code></pre></div>
+
+<p>Converting between file offset and RVA requires knowing which section the address falls in, because sections can have different alignments on disk vs in memory.</p>
+<h2 id="sections">Sections</h2>
+<p>Each section has a header describing it:</p>
+<div class="highlight"><pre><span></span><code><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">_IMAGE_SECTION_HEADER</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">BYTE</span><span class="w">  </span><span class="n">Name</span><span class="p">[</span><span class="mi">8</span><span class="p">];</span><span class="w">                  </span><span class="c1">// ".text\0\0\0"</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">VirtualSize</span><span class="p">;</span><span class="w">              </span><span class="c1">// size in memory</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">VirtualAddress</span><span class="p">;</span><span class="w">           </span><span class="c1">// RVA where it's loaded</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">SizeOfRawData</span><span class="p">;</span><span class="w">            </span><span class="c1">// size on disk</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">PointerToRawData</span><span class="p">;</span><span class="w">         </span><span class="c1">// file offset</span>
+<span class="w">    </span><span class="c1">// ... relocation/line number pointers ...</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">Characteristics</span><span class="p">;</span><span class="w">          </span><span class="c1">// flags: readable, writable, executable</span>
+<span class="p">}</span><span class="w"> </span><span class="n">IMAGE_SECTION_HEADER</span><span class="p">;</span>
+</code></pre></div>
+
+<h3 id="section-characteristics-flags">Section Characteristics (Flags)</h3>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IMAGE_SCN_MEM_EXECUTE</td>
+<td>0x20000000</td>
+<td>Executable</td>
+</tr>
+<tr>
+<td>IMAGE_SCN_MEM_READ</td>
+<td>0x40000000</td>
+<td>Readable</td>
+</tr>
+<tr>
+<td>IMAGE_SCN_MEM_WRITE</td>
+<td>0x80000000</td>
+<td>Writable</td>
+</tr>
+<tr>
+<td>IMAGE_SCN_CNT_CODE</td>
+<td>0x00000020</td>
+<td>Contains code</td>
+</tr>
+<tr>
+<td>IMAGE_SCN_CNT_INITIALIZED_DATA</td>
+<td>0x00000040</td>
+<td>Contains initialized data</td>
+</tr>
+</tbody>
+</table>
+<p>Typical sections:</p>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Characteristics</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>.text</td>
+<td>Execute + Read</td>
+<td>Compiled code</td>
+</tr>
+<tr>
+<td>.rdata</td>
+<td>Read</td>
+<td>Import/export tables, strings, constants</td>
+</tr>
+<tr>
+<td>.data</td>
+<td>Read + Write</td>
+<td>Global variables</td>
+</tr>
+<tr>
+<td>.rsrc</td>
+<td>Read</td>
+<td>Resources (icons, manifests)</td>
+</tr>
+<tr>
+<td>.reloc</td>
+<td>Read</td>
+<td>Base relocation entries</td>
+</tr>
+</tbody>
+</table>
+<h3 id="finding-the-text-section">Finding the .text Section</h3>
+<div class="highlight"><pre><span></span><code><span class="c1">// Parse PE to find .text section</span>
+<span class="n">PIMAGE_DOS_HEADER</span><span class="w"> </span><span class="n">dos</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_DOS_HEADER</span><span class="p">)</span><span class="n">module_base</span><span class="p">;</span>
+<span class="n">PIMAGE_NT_HEADERS</span><span class="w"> </span><span class="n">nt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_NT_HEADERS</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">module_base</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">dos</span><span class="o">-&gt;</span><span class="n">e_lfanew</span><span class="p">);</span>
+<span class="n">PIMAGE_SECTION_HEADER</span><span class="w"> </span><span class="n">section</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">IMAGE_FIRST_SECTION</span><span class="p">(</span><span class="n">nt</span><span class="p">);</span>
+
+<span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">nt</span><span class="o">-&gt;</span><span class="n">FileHeader</span><span class="p">.</span><span class="n">NumberOfSections</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">memcmp</span><span class="p">(</span><span class="n">section</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">Name</span><span class="p">,</span><span class="w"> </span><span class="s">".text"</span><span class="p">,</span><span class="w"> </span><span class="mi">5</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">text_addr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="kt">void</span><span class="o">*</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">module_base</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">section</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">VirtualAddress</span><span class="p">);</span>
+<span class="w">        </span><span class="n">DWORD</span><span class="w"> </span><span class="n">text_size</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">section</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">Misc</span><span class="p">.</span><span class="n">VirtualSize</span><span class="p">;</span>
+<span class="w">        </span><span class="c1">// Found it - this is where code lives</span>
+<span class="w">        </span><span class="c1">// Module stomping overwrites this region</span>
+<span class="w">        </span><span class="k">break</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<h2 id="import-table">Import Table</h2>
+<p>The import table lists all functions the PE needs from external DLLs. When the Windows loader loads the PE, it resolves these imports by filling in the actual addresses.</p>
+<div class="diagram"><div class="diagram-cap">Import directory - what a PE pulls from other DLLs</div><ul class="tree"><li><span class="t">kernel32.dll</span><ul><li><span class="t">CreateFileA</span></li><li><span class="t">ReadFile</span></li><li><span class="t">CloseHandle</span></li></ul></li><li><span class="t">user32.dll</span><ul><li><span class="t">MessageBoxA</span></li><li><span class="t">GetWindowTextA</span></li></ul></li><li><span class="t">ws2_32.dll</span><ul><li><span class="t">socket</span></li><li><span class="t">connect</span></li></ul></li></ul></div>
+
+<h3 id="the-iat-import-address-table">The IAT - Import Address Table</h3>
+<p>The IAT is an array of function pointers. Before loading, it contains hints/names. After loading, the loader overwrites each entry with the actual function address.</p>
+<div class="highlight"><pre><span></span><code>IAT before loading:
+  [0] → "CreateFileA" (hint)
+  [1] → "ReadFile" (hint)
+  [2] → "CloseHandle" (hint)
+
+IAT after loading:
+  [0] → 0x7FFB0E012345 (actual address of CreateFileA in kernel32.dll)
+  [1] → 0x7FFB0E015678 (actual address of ReadFile)
+  [2] → 0x7FFB0E018901 (actual address of CloseHandle)
+</code></pre></div>
+
+<p>When code calls <code>CreateFileA</code>, it actually does:</p>
+<div class="highlight"><pre><span></span><code><span class="nf">call</span><span class="w"> </span><span class="p">[</span><span class="no">IAT_entry_for_CreateFileA</span><span class="p">]</span><span class="w">   </span><span class="c1">; indirect call through the IAT</span>
+</code></pre></div>
+
+<h3 id="iat-hooking">IAT Hooking</h3>
+<p>An EDR or rootkit can overwrite IAT entries to redirect API calls:</p>
+<div class="highlight"><pre><span></span><code>Normal IAT:
+  CreateFileA → 0x7FFB0E012345 (real kernel32 address)
+
+Hooked IAT:
+  CreateFileA → 0x7FFA99001000 (EDR's handler)
+</code></pre></div>
+
+<p>Now every call to <code>CreateFileA</code> goes through the EDR. This is less common than inline hooking (patching the function itself) because IAT hooks only affect calls made through the import table - direct calls to the function address bypass them.</p>
+<h2 id="export-table">Export Table</h2>
+<p>The export table (in DLLs) lists functions the DLL makes available to other programs:</p>
+<div class="highlight"><pre><span></span><code>kernel32.dll exports:
+  Ordinal 1  → CreateFileA    at RVA 0x12345
+  Ordinal 2  → CreateFileW    at RVA 0x12380
+  Ordinal 3  → ReadFile       at RVA 0x15678
+  ...
+</code></pre></div>
+
+<h3 id="manual-export-resolution">Manual Export Resolution</h3>
+<p>Shellcode that can't call <code>GetProcAddress</code> (because it hasn't found kernel32 yet) manually parses the export table:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Given a DLL base address, find a function by name</span>
+<span class="n">FARPROC</span><span class="w"> </span><span class="nf">ManualGetProcAddress</span><span class="p">(</span><span class="n">HMODULE</span><span class="w"> </span><span class="n">hModule</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">char</span><span class="w"> </span><span class="o">*</span><span class="n">funcName</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">PIMAGE_DOS_HEADER</span><span class="w"> </span><span class="n">dos</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_DOS_HEADER</span><span class="p">)</span><span class="n">hModule</span><span class="p">;</span>
+<span class="w">    </span><span class="n">PIMAGE_NT_HEADERS</span><span class="w"> </span><span class="n">nt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_NT_HEADERS</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">hModule</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">dos</span><span class="o">-&gt;</span><span class="n">e_lfanew</span><span class="p">);</span>
+
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">exportRVA</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">nt</span><span class="o">-&gt;</span><span class="n">OptionalHeader</span><span class="p">.</span><span class="n">DataDirectory</span><span class="p">[</span><span class="mi">0</span><span class="p">].</span><span class="n">VirtualAddress</span><span class="p">;</span>
+<span class="w">    </span><span class="n">PIMAGE_EXPORT_DIRECTORY</span><span class="w"> </span><span class="n">exports</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_EXPORT_DIRECTORY</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">hModule</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">exportRVA</span><span class="p">);</span>
+
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="o">*</span><span class="n">names</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD</span><span class="o">*</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">hModule</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">exports</span><span class="o">-&gt;</span><span class="n">AddressOfNames</span><span class="p">);</span>
+<span class="w">    </span><span class="n">WORD</span><span class="w"> </span><span class="o">*</span><span class="n">ordinals</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">WORD</span><span class="o">*</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">hModule</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">exports</span><span class="o">-&gt;</span><span class="n">AddressOfNameOrdinals</span><span class="p">);</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="o">*</span><span class="n">functions</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD</span><span class="o">*</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">hModule</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">exports</span><span class="o">-&gt;</span><span class="n">AddressOfFunctions</span><span class="p">);</span>
+
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">exports</span><span class="o">-&gt;</span><span class="n">NumberOfNames</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">char</span><span class="w"> </span><span class="o">*</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="kt">char</span><span class="o">*</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">hModule</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">names</span><span class="p">[</span><span class="n">i</span><span class="p">]);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">strcmp</span><span class="p">(</span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">funcName</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="p">(</span><span class="n">FARPROC</span><span class="p">)((</span><span class="n">BYTE</span><span class="o">*</span><span class="p">)</span><span class="n">hModule</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">functions</span><span class="p">[</span><span class="n">ordinals</span><span class="p">[</span><span class="n">i</span><span class="p">]]);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nb">NULL</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>This is how shellcode bootstraps itself - walk PEB to find kernel32, parse its export table to find <code>LoadLibrary</code> and <code>GetProcAddress</code>, then use those to load any other DLL/function needed.</p>
+<h2 id="relocations">Relocations</h2>
+<p>When a PE can't be loaded at its preferred <code>ImageBase</code> (because ASLR moved it, or another module is already there), the loader applies <strong>base relocations</strong> to fix up all absolute addresses in the code.</p>
+<div class="highlight"><pre><span></span><code>Preferred ImageBase:  0x10000000
+Actual load address:  0x7FF6F0000000
+Delta:                0x7FF5F0000000
+
+Code contains:
+  mov rax, 0x10001234    ← absolute address (wrong if not at preferred base)
+
+After relocation:
+  mov rax, 0x7FF6F0001234  ← fixed: 0x10001234 + delta
+</code></pre></div>
+
+<p>The <code>.reloc</code> section contains a table of all locations in the PE that need this fixup. Without relocations, ASLR can't work (the PE must be loaded at its preferred address).</p>
+<p><strong>Why this matters for shellcode:</strong> Position-independent code (PIC) avoids absolute addresses entirely, using only relative addressing. This way it works regardless of where in memory it's placed - no relocations needed.</p>
+<h2 id="tls-callbacks">TLS Callbacks</h2>
+<p>Thread Local Storage (TLS) callbacks are functions that execute <strong>before the entry point</strong> - before <code>main()</code> or <code>DllMain()</code> runs.</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// TLS callback - runs before main</span>
+<span class="kt">void</span><span class="w"> </span><span class="n">NTAPI</span><span class="w"> </span><span class="nf">TlsCallback</span><span class="p">(</span><span class="n">PVOID</span><span class="w"> </span><span class="n">DllHandle</span><span class="p">,</span><span class="w"> </span><span class="n">DWORD</span><span class="w"> </span><span class="n">dwReason</span><span class="p">,</span><span class="w"> </span><span class="n">PVOID</span><span class="w"> </span><span class="n">Reserved</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">dwReason</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">DLL_PROCESS_ATTACH</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// This runs BEFORE main()</span>
+<span class="w">        </span><span class="c1">// Malware uses this for anti-debug, unpacking, etc.</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Malware uses TLS callbacks to run anti-analysis code before debuggers hit the entry point breakpoint. If you set a breakpoint on <code>main()</code> and the malware already detected your debugger in a TLS callback, you've lost.</p>
+<h2 id="parsing-a-pe-in-practice">Parsing a PE in Practice</h2>
+<div class="highlight"><pre><span></span><code><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;windows.h&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;stdio.h&gt;</span>
+
+<span class="kt">void</span><span class="w"> </span><span class="nf">ParsePE</span><span class="p">(</span><span class="n">BYTE</span><span class="w"> </span><span class="o">*</span><span class="n">base</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">PIMAGE_DOS_HEADER</span><span class="w"> </span><span class="n">dos</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_DOS_HEADER</span><span class="p">)</span><span class="n">base</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">dos</span><span class="o">-&gt;</span><span class="n">e_magic</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">IMAGE_DOS_SIGNATURE</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">printf</span><span class="p">(</span><span class="s">"Not a PE</span><span class="se">\n</span><span class="s">"</span><span class="p">);</span><span class="w"> </span><span class="k">return</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+
+<span class="w">    </span><span class="n">PIMAGE_NT_HEADERS</span><span class="w"> </span><span class="n">nt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">PIMAGE_NT_HEADERS</span><span class="p">)(</span><span class="n">base</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">dos</span><span class="o">-&gt;</span><span class="n">e_lfanew</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">nt</span><span class="o">-&gt;</span><span class="n">Signature</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">IMAGE_NT_SIGNATURE</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">printf</span><span class="p">(</span><span class="s">"Invalid PE sig</span><span class="se">\n</span><span class="s">"</span><span class="p">);</span><span class="w"> </span><span class="k">return</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+
+<span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"Machine: 0x%X</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">nt</span><span class="o">-&gt;</span><span class="n">FileHeader</span><span class="p">.</span><span class="n">Machine</span><span class="p">);</span>
+<span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"Sections: %d</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">nt</span><span class="o">-&gt;</span><span class="n">FileHeader</span><span class="p">.</span><span class="n">NumberOfSections</span><span class="p">);</span>
+<span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"Entry Point RVA: 0x%X</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">nt</span><span class="o">-&gt;</span><span class="n">OptionalHeader</span><span class="p">.</span><span class="n">AddressOfEntryPoint</span><span class="p">);</span>
+<span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"Image Base: 0x%llX</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">nt</span><span class="o">-&gt;</span><span class="n">OptionalHeader</span><span class="p">.</span><span class="n">ImageBase</span><span class="p">);</span>
+<span class="w">    </span><span class="n">printf</span><span class="p">(</span><span class="s">"Size of Image: 0x%X</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">nt</span><span class="o">-&gt;</span><span class="n">OptionalHeader</span><span class="p">.</span><span class="n">SizeOfImage</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Walk sections</span>
+<span class="w">    </span><span class="n">PIMAGE_SECTION_HEADER</span><span class="w"> </span><span class="n">section</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">IMAGE_FIRST_SECTION</span><span class="p">(</span><span class="n">nt</span><span class="p">);</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">nt</span><span class="o">-&gt;</span><span class="n">FileHeader</span><span class="p">.</span><span class="n">NumberOfSections</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">printf</span><span class="p">(</span><span class="s">"  Section: %.8s  VA: 0x%X  Size: 0x%X  Flags: 0x%X</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span>
+<span class="w">            </span><span class="n">section</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">Name</span><span class="p">,</span>
+<span class="w">            </span><span class="n">section</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">VirtualAddress</span><span class="p">,</span>
+<span class="w">            </span><span class="n">section</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">Misc</span><span class="p">.</span><span class="n">VirtualSize</span><span class="p">,</span>
+<span class="w">            </span><span class="n">section</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">Characteristics</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>The PE format is the foundation - injection, hooking, stomping, and exploitation all require PE parsing</li>
+<li><code>e_lfanew</code> in the DOS header points to the PE headers - your starting point for parsing</li>
+<li>The .text section contains code - module stomping overwrites this</li>
+<li>The IAT holds import addresses - IAT hooking redirects API calls</li>
+<li>The export table lists available functions - shellcode manually parses this to find <code>GetProcAddress</code></li>
+<li>Relocations enable ASLR - they fix up absolute addresses when the PE loads at a different base</li>
+<li>TLS callbacks run before the entry point - used by malware for anti-analysis</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="02-processes-threads-memory.html"><span class="dir">&#8592; Previous</span><span class="ttl">Processes, Threads &amp; Memory</span></a><a class="next" href="04-dlls-and-loading.html"><span class="dir">Next &#8594;</span><span class="ttl">DLLs &amp; The Loader</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#high-level-structure" class="h2">High-Level Structure</a>
+<a href="#dos-header" class="h2">DOS Header</a>
+<a href="#pe-signature-and-file-header" class="h2">PE Signature and File Header</a>
+<a href="#optional-header" class="h2">Optional Header</a>
+<a href="#key-fields" class="h3">Key Fields</a>
+<a href="#rva-vs-va-vs-file-offset" class="h2">RVA vs VA vs File Offset</a>
+<a href="#sections" class="h2">Sections</a>
+<a href="#section-characteristics-flags" class="h3">Section Characteristics (Flags)</a>
+<a href="#finding-the-text-section" class="h3">Finding the .text Section</a>
+<a href="#import-table" class="h2">Import Table</a>
+<a href="#the-iat-import-address-table" class="h3">The IAT - Import Address Table</a>
+<a href="#iat-hooking" class="h3">IAT Hooking</a>
+<a href="#export-table" class="h2">Export Table</a>
+<a href="#manual-export-resolution" class="h3">Manual Export Resolution</a>
+<a href="#relocations" class="h2">Relocations</a>
+<a href="#tls-callbacks" class="h2">TLS Callbacks</a>
+<a href="#parsing-a-pe-in-practice" class="h2">Parsing a PE in Practice</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

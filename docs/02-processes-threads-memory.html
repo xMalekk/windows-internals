@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Processes, Threads & Memory · Malek Abbes</title>
+<meta name="description" content="Virtual memory, process internals, PEB/TEB, handles, tokens.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html" class="active"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="01-windows-architecture.html">&#8592; Windows Architecture</a><a href="03-pe-format.html">The PE Format &#8594;</a></nav>
+  <span class="kicker">Part I · FOUNDATIONS · Chapter 02 &middot; 13 min read</span>
+  <h1>Processes, Threads &amp; Memory</h1>
+  <article class="prose">
+<h2 id="what-is-a-process">What Is a Process?</h2>
+<p>A process is a container. It doesn't execute code - it provides the environment for threads to run in. A process owns:</p>
+<ul>
+<li>A <strong>virtual address space</strong> (its own private memory map)</li>
+<li>An <strong>executable image</strong> (the EXE loaded into memory)</li>
+<li>A <strong>handle table</strong> (open files, registry keys, mutexes, other processes)</li>
+<li>A <strong>security token</strong> (identity - who the process runs as)</li>
+<li>At least one <strong>thread</strong> (the thing that actually executes code)</li>
+</ul>
+<div class="diagram"><div class="diagram-cap">Anatomy of a process</div><ul class="tree"><li><span class="t">Process (notepad.exe)</span><ul><li><span class="t">Virtual Address Space</span><ul><li><span class="t">notepad.exe image</span></li><li><span class="t">ntdll.dll</span></li><li><span class="t">kernel32.dll</span></li><li><span class="t">Heap</span></li><li><span class="t">Stack</span> <span class="d">one per thread</span></li></ul></li><li><span class="t">Handle Table</span><ul><li><span class="t">0x04</span> <span class="d">&rarr; File</span></li><li><span class="t">0x08</span> <span class="d">&rarr; RegKey</span></li><li><span class="t">0x0C</span> <span class="d">&rarr; Mutex</span></li></ul></li><li><span class="t">Token</span> <span class="d">DESKTOP\User</span></li><li><span class="t">Threads</span><ul><li><span class="t">Thread 1</span> <span class="d">main</span></li><li><span class="t">Thread 2</span> <span class="d">background</span></li></ul></li></ul></li></ul></div>
+
+<h2 id="kernel-representation-eprocess">Kernel Representation - EPROCESS</h2>
+<p>In kernel memory, each process is represented by an <code>EPROCESS</code> structure. This contains everything the kernel needs to manage the process:</p>
+<div class="diagram"><div class="diagram-cap">EPROCESS - the kernel's view of a process</div><table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><code>Pcb</code></td><td>KPROCESS: scheduling info, page directory</td></tr><tr><td><code>UniqueProcessId</code></td><td>the PID</td></tr><tr><td><code>ActiveProcessLinks</code></td><td>doubly-linked list joining all processes</td></tr><tr><td><code>Token</code></td><td>security token - who the process is</td></tr><tr><td><code>ImageFileName</code></td><td>process name</td></tr><tr><td><code>Peb</code></td><td>pointer to the Process Environment Block</td></tr><tr><td><code>ObjectTable</code></td><td>the handle table</td></tr><tr><td><code>VadRoot</code></td><td>Virtual Address Descriptor tree - the memory map</td></tr></tbody></table></div>
+
+<p>Some rootkits hide processes by unlinking them from <code>ActiveProcessLinks</code>. The process still runs (the scheduler uses a different list) but tools that walk the process list (Task Manager, <code>ps</code>) won't see it. This is called <strong>DKOM (Direct Kernel Object Manipulation)</strong>.</p>
+<h2 id="the-peb-process-environment-block">The PEB - Process Environment Block</h2>
+<p>The PEB lives in user-mode memory (readable by the process itself). It contains critical info that both the OS and the application use:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Simplified PEB structure</span>
+<span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">_PEB</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">BYTE</span><span class="w">                          </span><span class="n">InheritedAddressSpace</span><span class="p">;</span>
+<span class="w">    </span><span class="n">BYTE</span><span class="w">                          </span><span class="n">ReadImageFileExecOptions</span><span class="p">;</span>
+<span class="w">    </span><span class="n">BYTE</span><span class="w">                          </span><span class="n">BeingDebugged</span><span class="p">;</span><span class="w">        </span><span class="c1">// ← anti-debug check</span>
+<span class="w">    </span><span class="n">PVOID</span><span class="w">                         </span><span class="n">ImageBaseAddress</span><span class="p">;</span><span class="w">     </span><span class="c1">// ← base of the EXE</span>
+<span class="w">    </span><span class="n">PPEB_LDR_DATA</span><span class="w">                 </span><span class="n">Ldr</span><span class="p">;</span><span class="w">                  </span><span class="c1">// ← loaded DLL list</span>
+<span class="w">    </span><span class="n">PRTL_USER_PROCESS_PARAMETERS</span><span class="w">  </span><span class="n">ProcessParameters</span><span class="p">;</span><span class="w">    </span><span class="c1">// ← command line, env vars</span>
+<span class="w">    </span><span class="c1">// ...</span>
+<span class="p">}</span><span class="w"> </span><span class="n">PEB</span><span class="p">;</span>
+</code></pre></div>
+
+<h3 id="accessing-the-peb">Accessing the PEB</h3>
+<p>The PEB is accessible from user mode via the <strong>TEB (Thread Environment Block)</strong>, which is pointed to by the GS segment register on x64:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">; x64</span>
+<span class="nf">mov</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="no">gs</span><span class="p">:[</span><span class="mi">0x60</span><span class="p">]</span><span class="w">    </span><span class="c1">; gs:[0x60] = pointer to PEB</span>
+<span class="c1">; Now rax points to the PEB</span>
+
+<span class="c1">; Get PEB-&gt;Ldr (loaded modules list)</span>
+<span class="nf">mov</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="no">rax</span><span class="w"> </span><span class="err">+</span><span class="w"> </span><span class="mi">0x18</span><span class="p">]</span><span class="w"> </span><span class="c1">; PEB-&gt;Ldr</span>
+</code></pre></div>
+
+<h3 id="why-attackers-care-about-the-peb">Why Attackers Care About the PEB</h3>
+<ol>
+<li><strong>Finding DLL base addresses</strong> - the PEB's <code>Ldr</code> field contains a linked list of all loaded DLLs. Shellcode uses this to find <code>kernel32.dll</code> and <code>ntdll.dll</code> without calling any API:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span class="c1">; Walk PEB-&gt;Ldr-&gt;InLoadOrderModuleList to find kernel32.dll</span>
+<span class="nf">mov</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="no">gs</span><span class="p">:[</span><span class="mi">0x60</span><span class="p">]</span><span class="w">            </span><span class="c1">; PEB</span>
+<span class="nf">mov</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="no">rax</span><span class="w"> </span><span class="err">+</span><span class="w"> </span><span class="mi">0x18</span><span class="p">]</span><span class="w">        </span><span class="c1">; PEB-&gt;Ldr</span>
+<span class="nf">mov</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="no">rax</span><span class="w"> </span><span class="err">+</span><span class="w"> </span><span class="mi">0x10</span><span class="p">]</span><span class="w">        </span><span class="c1">; Ldr-&gt;InLoadOrderModuleList.Flink</span>
+<span class="c1">; First entry = EXE itself</span>
+<span class="nf">mov</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="no">rax</span><span class="p">]</span><span class="w">               </span><span class="c1">; Second entry = ntdll.dll</span>
+<span class="nf">mov</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="no">rax</span><span class="p">]</span><span class="w">               </span><span class="c1">; Third entry = kernel32.dll</span>
+<span class="nf">mov</span><span class="w"> </span><span class="no">rax</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="no">rax</span><span class="w"> </span><span class="err">+</span><span class="w"> </span><span class="mi">0x30</span><span class="p">]</span><span class="w">        </span><span class="c1">; DllBase = kernel32 base address</span>
+</code></pre></div>
+
+<ol start="2">
+<li>
+<p><strong>Anti-debug detection</strong> - <code>PEB-&gt;BeingDebugged</code> is set to 1 when a debugger is attached. Malware checks this to avoid analysis.</p>
+</li>
+<li>
+<p><strong>Process parameters</strong> - command line, environment variables, current directory are all in the PEB. Useful for environment-aware payloads.</p>
+</li>
+</ol>
+<h2 id="peb_ldr_data-the-loaded-module-list">PEB_LDR_DATA - The Loaded Module List</h2>
+<p>This structure contains three doubly-linked lists of loaded modules (DLLs):</p>
+<div class="highlight"><pre><span></span><code><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">_PEB_LDR_DATA</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">ULONG</span><span class="w">       </span><span class="n">Length</span><span class="p">;</span>
+<span class="w">    </span><span class="n">BOOLEAN</span><span class="w">     </span><span class="n">Initialized</span><span class="p">;</span>
+<span class="w">    </span><span class="n">LIST_ENTRY</span><span class="w">  </span><span class="n">InLoadOrderModuleList</span><span class="p">;</span><span class="w">       </span><span class="c1">// order loaded</span>
+<span class="w">    </span><span class="n">LIST_ENTRY</span><span class="w">  </span><span class="n">InMemoryOrderModuleList</span><span class="p">;</span><span class="w">     </span><span class="c1">// memory address order</span>
+<span class="w">    </span><span class="n">LIST_ENTRY</span><span class="w">  </span><span class="n">InInitializationOrderModuleList</span><span class="p">;</span><span class="w"> </span><span class="c1">// init order</span>
+<span class="p">}</span><span class="w"> </span><span class="n">PEB_LDR_DATA</span><span class="p">;</span>
+</code></pre></div>
+
+<p>Each entry is an <code>LDR_DATA_TABLE_ENTRY</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">_LDR_DATA_TABLE_ENTRY</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">LIST_ENTRY</span><span class="w">  </span><span class="n">InLoadOrderLinks</span><span class="p">;</span>
+<span class="w">    </span><span class="n">LIST_ENTRY</span><span class="w">  </span><span class="n">InMemoryOrderLinks</span><span class="p">;</span>
+<span class="w">    </span><span class="n">LIST_ENTRY</span><span class="w">  </span><span class="n">InInitializationOrderLinks</span><span class="p">;</span>
+<span class="w">    </span><span class="n">PVOID</span><span class="w">       </span><span class="n">DllBase</span><span class="p">;</span><span class="w">           </span><span class="c1">// ← base address in memory</span>
+<span class="w">    </span><span class="n">PVOID</span><span class="w">       </span><span class="n">EntryPoint</span><span class="p">;</span><span class="w">        </span><span class="c1">// ← DllMain address</span>
+<span class="w">    </span><span class="n">ULONG</span><span class="w">       </span><span class="n">SizeOfImage</span><span class="p">;</span>
+<span class="w">    </span><span class="n">UNICODE_STRING</span><span class="w"> </span><span class="n">FullDllName</span><span class="p">;</span><span class="w">    </span><span class="c1">// ← "C:\Windows\System32\kernel32.dll"</span>
+<span class="w">    </span><span class="n">UNICODE_STRING</span><span class="w"> </span><span class="n">BaseDllName</span><span class="p">;</span><span class="w">    </span><span class="c1">// ← "kernel32.dll"</span>
+<span class="w">    </span><span class="c1">// ...</span>
+<span class="p">}</span><span class="w"> </span><span class="n">LDR_DATA_TABLE_ENTRY</span><span class="p">;</span>
+</code></pre></div>
+
+<p>Shellcode walks this list to find specific DLLs by name, then uses <code>GetProcAddress</code> or manual export parsing to find function addresses.</p>
+<h2 id="threads">Threads</h2>
+<p>A thread is the unit of execution. It has:</p>
+<ul>
+<li>Its own <strong>stack</strong> (for local variables, return addresses)</li>
+<li>Its own <strong>register state</strong> (instruction pointer, stack pointer, etc.)</li>
+<li>Its own <strong>TEB</strong> (Thread Environment Block)</li>
+<li>A <strong>priority</strong> (determines scheduling order)</li>
+</ul>
+<p>The kernel representation is <code>ETHREAD</code>, containing a <code>KTHREAD</code> substructure with scheduling info.</p>
+<h3 id="the-teb-thread-environment-block">The TEB - Thread Environment Block</h3>
+<p>Each thread has a TEB in user-mode memory. It contains:</p>
+<div class="highlight"><pre><span></span><code><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">_TEB</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">NT_TIB</span><span class="w">   </span><span class="n">NtTib</span><span class="p">;</span><span class="w">           </span><span class="c1">// includes stack base/limit, exception list</span>
+<span class="w">    </span><span class="n">PVOID</span><span class="w">    </span><span class="n">ProcessEnvironmentBlock</span><span class="p">;</span><span class="w">  </span><span class="c1">// ← pointer to PEB (offset 0x60 on x64)</span>
+<span class="w">    </span><span class="n">ULONG</span><span class="w">    </span><span class="n">LastErrorValue</span><span class="p">;</span>
+<span class="w">    </span><span class="c1">// ... thread-local storage, etc.</span>
+<span class="p">}</span><span class="w"> </span><span class="n">TEB</span><span class="p">;</span>
+</code></pre></div>
+
+<p>Access on x64: <code>gs:[0x00]</code> points to the TEB itself. <code>gs:[0x60]</code> points to the PEB.</p>
+<h3 id="thread-context">Thread Context</h3>
+<p>A thread's context is its complete register state at a given moment:</p>
+<div class="highlight"><pre><span></span><code><span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">_CONTEXT</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">DWORD64</span><span class="w"> </span><span class="n">Rax</span><span class="p">,</span><span class="w"> </span><span class="n">Rbx</span><span class="p">,</span><span class="w"> </span><span class="n">Rcx</span><span class="p">,</span><span class="w"> </span><span class="n">Rdx</span><span class="p">;</span>
+<span class="w">    </span><span class="n">DWORD64</span><span class="w"> </span><span class="n">Rsp</span><span class="p">,</span><span class="w"> </span><span class="n">Rbp</span><span class="p">,</span><span class="w"> </span><span class="n">Rsi</span><span class="p">,</span><span class="w"> </span><span class="n">Rdi</span><span class="p">;</span>
+<span class="w">    </span><span class="n">DWORD64</span><span class="w"> </span><span class="n">R8</span><span class="p">,</span><span class="w"> </span><span class="n">R9</span><span class="p">,</span><span class="w"> </span><span class="n">R10</span><span class="p">,</span><span class="w"> </span><span class="n">R11</span><span class="p">,</span><span class="w"> </span><span class="n">R12</span><span class="p">,</span><span class="w"> </span><span class="n">R13</span><span class="p">,</span><span class="w"> </span><span class="n">R14</span><span class="p">,</span><span class="w"> </span><span class="n">R15</span><span class="p">;</span>
+<span class="w">    </span><span class="n">DWORD64</span><span class="w"> </span><span class="n">Rip</span><span class="p">;</span><span class="w">              </span><span class="c1">// ← instruction pointer (where the thread is executing)</span>
+<span class="w">    </span><span class="c1">// Segment registers, flags, debug registers, FPU/SSE state...</span>
+<span class="p">}</span><span class="w"> </span><span class="n">CONTEXT</span><span class="p">;</span>
+</code></pre></div>
+
+<p>Thread hijacking works by suspending a thread, modifying <code>Rip</code> to point to shellcode, and resuming.</p>
+<h2 id="handles">Handles</h2>
+<p>A handle is an index into a process's handle table. It's how user-mode code references kernel objects:</p>
+<div class="highlight"><pre><span></span><code>Process A's Handle Table:
+  Handle 0x04  →  File Object (C:\Users\user\document.txt)
+  Handle 0x08  →  Process Object (notepad.exe, PID 1234)
+  Handle 0x0C  →  Thread Object (thread in notepad.exe)
+  Handle 0x10  →  Registry Key (HKLM\SOFTWARE\...)
+</code></pre></div>
+
+<p>When you call <code>OpenProcess(PROCESS_ALL_ACCESS, FALSE, 1234)</code>, the kernel:</p>
+<ol>
+<li>Checks if you have permission (token vs target's security descriptor)</li>
+<li>Creates a Process Object reference in your handle table</li>
+<li>Returns the handle value (e.g., <code>0x08</code>)</li>
+</ol>
+<p>You then use that handle for subsequent operations (<code>ReadProcessMemory(handle, ...)</code>)</p>
+<h3 id="handle-access-rights">Handle Access Rights</h3>
+<p>When opening a process handle, you specify what you want to do with it:</p>
+<table>
+<thead>
+<tr>
+<th>Access Right</th>
+<th>Value</th>
+<th>Allows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PROCESS_VM_READ</td>
+<td>0x0010</td>
+<td>ReadProcessMemory</td>
+</tr>
+<tr>
+<td>PROCESS_VM_WRITE</td>
+<td>0x0020</td>
+<td>WriteProcessMemory</td>
+</tr>
+<tr>
+<td>PROCESS_VM_OPERATION</td>
+<td>0x0008</td>
+<td>VirtualAllocEx, VirtualProtectEx</td>
+</tr>
+<tr>
+<td>PROCESS_CREATE_THREAD</td>
+<td>0x0002</td>
+<td>CreateRemoteThread</td>
+</tr>
+<tr>
+<td>PROCESS_QUERY_INFORMATION</td>
+<td>0x0400</td>
+<td>OpenProcessToken</td>
+</tr>
+<tr>
+<td>PROCESS_ALL_ACCESS</td>
+<td>0x1FFFFF</td>
+<td>Everything</td>
+</tr>
+</tbody>
+</table>
+<p>EDRs monitor <code>OpenProcess</code> calls with suspicious access rights - <code>PROCESS_ALL_ACCESS</code> or <code>PROCESS_VM_WRITE | PROCESS_CREATE_THREAD</code> on sensitive processes (lsass.exe) triggers immediate alerting.</p>
+<h2 id="security-tokens">Security Tokens</h2>
+<p>Every process has a security token that defines its identity and privileges:</p>
+<div class="diagram"><div class="diagram-cap">A process token (running as DOMAIN\admin)</div><ul class="tree"><li><span class="t">User SID</span> <span class="d">S-1-5-21-…-1001 (DOMAIN\admin)</span></li><li><span class="t">Group SIDs</span><ul><li><span class="t">S-1-5-32-544</span> <span class="d">BUILTIN\Administrators</span></li><li><span class="t">S-1-5-21-…-512</span> <span class="d">Domain Admins</span></li><li><span class="t">S-1-5-18</span> <span class="d">SYSTEM, if elevated</span></li></ul></li><li><span class="t">Privileges</span><ul><li><span class="t hl">SeDebugPrivilege</span> <span class="d">can open any process</span></li><li><span class="t hl">SeImpersonatePrivilege</span> <span class="d">can impersonate tokens</span></li><li><span class="t">SeBackupPrivilege</span> <span class="d">can read any file</span></li><li><span class="t">SeAssignPrimaryTokenPrivilege</span> <span class="d">can replace a process token</span></li></ul></li><li><span class="t">Integrity Level</span> <span class="d">High</span></li></ul></div>
+
+<h3 id="privilege-escalation-via-tokens">Privilege Escalation via Tokens</h3>
+<p>If you have <code>SeImpersonatePrivilege</code> (common for service accounts, IIS, SQL Server), you can steal another user's token and run commands as them. Tools like <strong>PrintSpoofer</strong>, <strong>JuicyPotato</strong>, and <strong>GodPotato</strong> exploit this.</p>
+<h3 id="integrity-levels">Integrity Levels</h3>
+<p>Windows has integrity levels that add another access control layer:</p>
+<div class="highlight"><pre><span></span><code>System    - kernel, core services
+High      - elevated admin processes
+Medium    - standard user processes (default)
+Low       - sandboxed processes (browser tabs, etc.)
+Untrusted - most restricted
+</code></pre></div>
+
+<p>A lower integrity process can't write to objects owned by higher integrity, even if it's the same user. UAC works by giving non-elevated processes Medium integrity and elevated ones High integrity.</p>
+<h2 id="virtual-memory">Virtual Memory</h2>
+<p>Each process has a 128 TB virtual address space (on 64-bit). Virtual addresses are mapped to physical memory through <strong>page tables</strong> managed by the kernel.</p>
+<h3 id="memory-pages">Memory Pages</h3>
+<p>Memory is managed in pages (4 KB each on x86-64, or 2 MB large pages). Each page has protection flags:</p>
+<table>
+<thead>
+<tr>
+<th>Protection</th>
+<th>Constant</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PAGE_READONLY</td>
+<td>0x02</td>
+<td>Read only</td>
+</tr>
+<tr>
+<td>PAGE_READWRITE</td>
+<td>0x04</td>
+<td>Read + Write</td>
+</tr>
+<tr>
+<td>PAGE_EXECUTE</td>
+<td>0x10</td>
+<td>Execute only</td>
+</tr>
+<tr>
+<td>PAGE_EXECUTE_READ</td>
+<td>0x20</td>
+<td>Execute + Read</td>
+</tr>
+<tr>
+<td>PAGE_EXECUTE_READWRITE</td>
+<td>0x40</td>
+<td>Read + Write + Execute (RWX) - huge red flag</td>
+</tr>
+<tr>
+<td>PAGE_NOACCESS</td>
+<td>0x01</td>
+<td>No access at all</td>
+</tr>
+</tbody>
+</table>
+<p><strong>RWX memory (0x40)</strong> is the biggest red flag for EDRs. Legitimate programs almost never need memory that is simultaneously writable and executable. Shellcode loaders that allocate RWX memory are immediately suspicious.</p>
+<h3 id="vads-virtual-address-descriptors">VADs - Virtual Address Descriptors</h3>
+<p>The kernel tracks a process's virtual memory layout using a balanced tree of VADs:</p>
+<div class="diagram"><div class="diagram-cap">VAD tree - a process's memory map</div><table><thead><tr><th>Address range</th><th>Region</th></tr></thead><tbody><tr><td><code>0x7FF6F0000000 - …0050000</code></td><td>Image (notepad.exe)</td></tr><tr><td><code>0x7FFB10000000 - …01F0000</code></td><td>Image (ntdll.dll)</td></tr><tr><td><code>0x000001C00000 - …C10000</code></td><td>Private (heap)</td></tr><tr><td><code>0x000000B00000 - …B80000</code></td><td>Private (stack)</td></tr><tr><td><code>0x00001A000000 - …010000</code></td><td><strong class="hl">Private (RWX) &larr; suspicious</strong></td></tr></tbody></table></div>
+
+<p>Each VAD records:</p>
+<ul>
+<li>Address range</li>
+<li>Protection flags</li>
+<li>Type: Image (backed by file on disk), Private (not backed by file), Mapped (shared section)</li>
+<li>For Image type: the file path on disk</li>
+</ul>
+<p>EDR uses this to detect:</p>
+<ul>
+<li>RWX allocations</li>
+<li>Private executable memory (shellcode - not backed by any DLL)</li>
+<li>Memory regions not associated with any known module (unbacked memory)</li>
+</ul>
+<h3 id="committed-vs-reserved-memory">Committed vs Reserved Memory</h3>
+<div class="highlight"><pre><span></span><code><span class="c1">// Reserve 1 MB of address space (no physical memory allocated)</span>
+<span class="n">VirtualAlloc</span><span class="p">(</span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="mh">0x100000</span><span class="p">,</span><span class="w"> </span><span class="n">MEM_RESERVE</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_NOACCESS</span><span class="p">);</span>
+
+<span class="c1">// Commit a page within the reservation (physical memory allocated)</span>
+<span class="n">VirtualAlloc</span><span class="p">(</span><span class="n">addr</span><span class="p">,</span><span class="w"> </span><span class="mh">0x1000</span><span class="p">,</span><span class="w"> </span><span class="n">MEM_COMMIT</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">);</span>
+
+<span class="c1">// Both at once</span>
+<span class="n">VirtualAlloc</span><span class="p">(</span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="mh">0x1000</span><span class="p">,</span><span class="w"> </span><span class="n">MEM_COMMIT</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">MEM_RESERVE</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">);</span>
+</code></pre></div>
+
+<p>Reserved memory takes address space but no physical memory. Committed memory is backed by physical RAM or the pagefile.</p>
+<h2 id="heap">Heap</h2>
+<p>The heap is where dynamic memory allocation happens (<code>malloc</code>, <code>new</code>, <code>HeapAlloc</code>). Each process has at least one heap (the default process heap), and can create additional heaps.</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Get the default process heap</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hHeap</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GetProcessHeap</span><span class="p">();</span>
+
+<span class="c1">// Allocate from it</span>
+<span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">ptr</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">HeapAlloc</span><span class="p">(</span><span class="n">hHeap</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">256</span><span class="p">);</span>
+
+<span class="c1">// Or create a private heap</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hPrivate</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">HeapCreate</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mh">0x10000</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+<span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">ptr2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">HeapAlloc</span><span class="p">(</span><span class="n">hPrivate</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">256</span><span class="p">);</span>
+</code></pre></div>
+
+<p>Heap exploitation is a core topic in exploit development - use-after-free, heap overflow, and heap spray techniques all target the heap allocator's internal data structures.</p>
+<h2 id="the-stack">The Stack</h2>
+<p>Each thread has its own stack, growing downward in memory:</p>
+<div class="diagram"><div class="diagram-cap">Call stack - frames grow downward</div><div class="stack-cap">High addresses</div><div class="stack mem"><div class="layer"><span class="lt">Function A locals</span><span class="ls">called first</span></div><div class="layer"><span class="lt">Return address</span></div><div class="layer"><span class="lt">Function B locals</span><span class="ls">called by A</span></div><div class="layer"><span class="lt">Return address</span></div><div class="layer accent"><span class="lt">Function C locals</span><span class="ls">called by B</span></div><div class="layer accent"><span class="lt">Return address</span><span class="ls">RSP points here</span></div><div class="layer"><span class="lt">(free space)</span><span class="ls">stack grows into here</span></div></div><div class="stack-cap bot">Low addresses</div></div>
+
+<h3 id="stack-frame-layout-x64">Stack Frame Layout (x64)</h3>
+<div class="diagram"><div class="diagram-cap">x64 stack frame layout</div><div class="stack-cap">High addresses</div><div class="stack mem"><div class="layer"><span class="lt">Parameter 5+</span><span class="ls">extra args beyond 4, if any</span></div><div class="layer"><span class="lt">Shadow space (32 B)</span><span class="ls">reserved for first 4 register args</span></div><div class="layer"><span class="lt">Return address</span><span class="ls">pushed by CALL</span></div><div class="layer"><span class="lt">Saved RBP</span><span class="ls">if a frame pointer is used</span></div><div class="layer"><span class="lt">Local variables</span></div><div class="layer"><span class="lt">Saved registers</span></div></div><div class="stack-cap bot">Low addresses &larr; RSP</div></div>
+
+<p>The <strong>return address</strong> on the stack is what gets overwritten in a stack buffer overflow. It's also what EDR examines when doing call stack analysis (walking the stack to check each return address).</p>
+<h3 id="stack-canaries-gs-cookies">Stack Canaries (GS Cookies)</h3>
+<p>The compiler inserts a random "canary" value between local variables and the return address:</p>
+<div class="diagram"><div class="diagram-cap">Stack canary (GS cookie) guards the return address</div><div class="stack-cap">High addresses</div><div class="stack mem"><div class="layer"><span class="lt">Return address</span></div><div class="layer accent"><span class="lt">GS cookie (canary)</span><span class="ls">random, checked before return</span></div><div class="layer"><span class="lt">Local buffer[256]</span><span class="ls">overflow this</span></div></div><div class="stack-cap bot">Low addresses</div></div>
+
+<p>Before the function returns, it checks if the canary was overwritten. If so, the program crashes instead of executing the corrupted return address. This is a mitigation against stack buffer overflows (covered in exploit dev, Chapter 22).</p>
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>A process is a container (address space, handles, token); threads do the actual execution</li>
+<li>The PEB is accessible from user mode and contains critical info (loaded modules, debug flag)</li>
+<li>Shellcode walks the PEB's module list to find DLL base addresses without calling APIs</li>
+<li>Handles are how user-mode code references kernel objects - access rights determine what you can do</li>
+<li>Security tokens define identity and privileges - <code>SeImpersonatePrivilege</code> is a common privesc vector</li>
+<li>Virtual memory uses page-level protection - RWX pages are the biggest red flag</li>
+<li>VADs let EDR see the full memory map and detect unbacked executable memory</li>
+<li>The stack stores return addresses - the foundation of stack-based exploitation and call stack analysis</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="01-windows-architecture.html"><span class="dir">&#8592; Previous</span><span class="ttl">Windows Architecture</span></a><a class="next" href="03-pe-format.html"><span class="dir">Next &#8594;</span><span class="ttl">The PE Format</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#what-is-a-process" class="h2">What Is a Process?</a>
+<a href="#kernel-representation-eprocess" class="h2">Kernel Representation - EPROCESS</a>
+<a href="#the-peb-process-environment-block" class="h2">The PEB - Process Environment Block</a>
+<a href="#accessing-the-peb" class="h3">Accessing the PEB</a>
+<a href="#why-attackers-care-about-the-peb" class="h3">Why Attackers Care About the PEB</a>
+<a href="#peb_ldr_data-the-loaded-module-list" class="h2">PEB_LDR_DATA - The Loaded Module List</a>
+<a href="#threads" class="h2">Threads</a>
+<a href="#the-teb-thread-environment-block" class="h3">The TEB - Thread Environment Block</a>
+<a href="#thread-context" class="h3">Thread Context</a>
+<a href="#handles" class="h2">Handles</a>
+<a href="#handle-access-rights" class="h3">Handle Access Rights</a>
+<a href="#security-tokens" class="h2">Security Tokens</a>
+<a href="#privilege-escalation-via-tokens" class="h3">Privilege Escalation via Tokens</a>
+<a href="#integrity-levels" class="h3">Integrity Levels</a>
+<a href="#virtual-memory" class="h2">Virtual Memory</a>
+<a href="#memory-pages" class="h3">Memory Pages</a>
+<a href="#vads-virtual-address-descriptors" class="h3">VADs - Virtual Address Descriptors</a>
+<a href="#committed-vs-reserved-memory" class="h3">Committed vs Reserved Memory</a>
+<a href="#heap" class="h2">Heap</a>
+<a href="#the-stack" class="h2">The Stack</a>
+<a href="#stack-frame-layout-x64" class="h3">Stack Frame Layout (x64)</a>
+<a href="#stack-canaries-gs-cookies" class="h3">Stack Canaries (GS Cookies)</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

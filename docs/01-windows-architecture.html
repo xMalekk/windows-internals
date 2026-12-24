@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Windows Architecture · Malek Abbes</title>
+<meta name="description" content="Ring model, user vs kernel mode, subsystems, the NT architecture.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html" class="active"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="00-introduction.html">&#8592; Introduction: The Descent</a><a href="02-processes-threads-memory.html">Processes, Threads &amp; Memory &#8594;</a></nav>
+  <span class="kicker">Part I · FOUNDATIONS · Chapter 01 &middot; 7 min read</span>
+  <h1>Windows Architecture</h1>
+  <article class="prose">
+<h2 id="the-ring-model">The Ring Model</h2>
+<p>Modern x86-64 CPUs have four privilege levels (rings), but Windows only uses two:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Ring 3 - User Mode</th>
+<th>Ring 0 - Kernel Mode</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Runs</strong></td>
+<td>Applications, DLLs, services</td>
+<td>Windows kernel (<code>ntoskrnl.exe</code>), drivers (including EDR drivers)</td>
+</tr>
+<tr>
+<td><strong>Hardware access</strong></td>
+<td>None directly</td>
+<td>Full access to everything</td>
+</tr>
+<tr>
+<td><strong>Kernel memory</strong></td>
+<td>Cannot read or write</td>
+<td>Owns it</td>
+</tr>
+<tr>
+<td><strong>Address space</strong></td>
+<td>Each process has its own</td>
+<td>Single shared space</td>
+</tr>
+</tbody>
+</table>
+<p>Ring 1 and Ring 2 exist in hardware but Windows doesn't use them. Some hypervisors (Hyper-V) use Ring -1 (VMX root mode) which sits below Ring 0.</p>
+<h3 id="why-this-matters">Why This Matters</h3>
+<p>Every security boundary in Windows is this user/kernel split. When your program wants to do anything privileged - open a file, allocate memory, start a process - it must ask the kernel through a <strong>system call (syscall)</strong>. This transition is the chokepoint where all detection happens.</p>
+<p>A user-mode process cannot:</p>
+<ul>
+<li>Read or write another process's memory directly (must ask the kernel via <code>NtReadVirtualMemory</code>)</li>
+<li>Access hardware (disk, network, keyboard) without kernel APIs</li>
+<li>Modify kernel memory or driver code</li>
+<li>Bypass kernel-level security checks</li>
+</ul>
+<h2 id="the-nt-architecture">The NT Architecture</h2>
+<p>Windows NT is built in layers:</p>
+<div class="diagram">
+<div class="diagram-cap">NT architecture - user mode down to the metal</div>
+<div class="stack">
+  <div class="layer"><span class="lt">Applications</span><span class="ls">notepad.exe, chrome.exe, ...</span></div>
+  <div class="layer"><span class="lt">Subsystem DLLs</span><span class="ls">kernel32.dll, user32.dll, advapi32.dll, ...</span></div>
+  <div class="layer accent"><span class="lt">ntdll.dll</span><span class="ls">syscall stubs - last stop before the kernel</span></div>
+  <div class="boundary">&#9650; User / Kernel boundary &#9660;</div>
+  <div class="layer"><span class="lt">System Service Dispatcher</span><span class="ls">KiSystemCall64 - dispatches the syscall</span></div>
+  <div class="layer"><span class="lt">Executive Services</span><span class="ls">I/O, Memory, Object &amp; Process managers &middot; Security Reference Monitor</span></div>
+  <div class="layer"><span class="lt">Kernel</span><span class="ls">thread scheduling, interrupt handling, synchronisation</span></div>
+  <div class="layer"><span class="lt">Hardware Abstraction Layer (HAL)</span><span class="ls">abstracts hardware differences</span></div>
+  <div class="layer"><span class="lt">Hardware</span></div>
+</div>
+</div>
+
+<h3 id="key-components">Key Components</h3>
+<p><strong>ntdll.dll</strong> - The most important DLL for offensive security. It's the lowest user-mode layer, containing the syscall stub for every kernel function. When you call <code>CreateFile()</code> in kernel32.dll, it eventually calls <code>NtCreateFile()</code> in ntdll.dll, which executes the <code>syscall</code> instruction to enter the kernel. EDRs hook functions here because it's the last place they can intercept calls before they reach the kernel.</p>
+<p><strong>Executive Services</strong> - The kernel's managers:</p>
+<ul>
+<li><strong>I/O Manager</strong> - handles all I/O requests (file, network, device)</li>
+<li><strong>Memory Manager</strong> - virtual memory, paging, working sets</li>
+<li><strong>Object Manager</strong> - manages kernel objects (processes, threads, files, mutexes)</li>
+<li><strong>Process Manager</strong> - process/thread creation and termination</li>
+<li><strong>Security Reference Monitor</strong> - access checks, tokens, ACLs</li>
+</ul>
+<p><strong>HAL (Hardware Abstraction Layer)</strong> - Abstracts hardware differences so the kernel doesn't need to know the specific hardware. Mostly relevant for driver development.</p>
+<h2 id="the-win32-subsystem">The Win32 Subsystem</h2>
+<p>Windows has a subsystem concept - different "personalities" that can run on top of the NT kernel. The Win32 subsystem is what runs normal Windows applications. WSL (Windows Subsystem for Linux) is another subsystem.</p>
+<p>The Win32 subsystem consists of:</p>
+<ul>
+<li><strong>csrss.exe</strong> (Client/Server Runtime Subsystem) - manages console windows, process/thread creation</li>
+<li><strong>win32k.sys</strong> - kernel-mode component for GUI and window management</li>
+<li><strong>Subsystem DLLs</strong> - kernel32.dll, user32.dll, gdi32.dll that provide the Win32 API</li>
+</ul>
+<h2 id="session-and-window-station-architecture">Session and Window Station Architecture</h2>
+<div class="diagram"><div class="diagram-cap">Sessions, window stations &amp; desktops</div><ul class="tree"><li><span class="t">Session 0</span> <span class="d">services, isolated, no UI</span><ul><li><span class="t">Service1.exe</span></li><li><span class="t">Service2.exe</span></li><li><span class="t">svchost.exe</span> <span class="d">hosts multiple services</span></li></ul></li><li><span class="t">Session 1</span> <span class="d">first logged-in user</span><ul><li><span class="t">Window Station: WinSta0</span><ul><li><span class="t">Desktop: Default</span> <span class="d">the interactive desktop</span></li><li><span class="t">Desktop: Winlogon</span> <span class="d">secure/lock screen</span></li></ul></li><li><span class="t">explorer.exe</span></li><li><span class="t">chrome.exe</span></li><li><span class="t">notepad.exe</span></li></ul></li><li><span class="t">Session 2</span> <span class="d">second user over RDP, and so on</span></li></ul></div>
+
+<p>Session 0 isolation (introduced in Vista) prevents services from interacting with the user's desktop. This matters for exploitation because a service running in Session 0 can't display windows or interact with the logged-in user's desktop directly.</p>
+<h2 id="virtual-address-space-layout">Virtual Address Space Layout</h2>
+<p>Every process gets its own virtual address space. On 64-bit Windows:</p>
+<div class="diagram"><div class="diagram-cap">64-bit virtual address space (per process)</div><table><thead><tr><th>Range</th><th>Region</th></tr></thead><tbody><tr><td><strong>User mode</strong></td><td><strong>0x0 - 0x00007FFF&#96;FFFFFFFF &nbsp;(128 TB)</strong></td></tr><tr><td><code>0x…00010000</code></td><td>Program image (EXE)</td></tr><tr><td><code>0x00007FF0&#96;…</code></td><td>System DLLs (ntdll, kernel32, …)</td></tr><tr><td>scattered</td><td>Stack, heap, loaded DLLs</td></tr><tr><td><code>0x00007FFE&#96;0000</code></td><td>SharedUserData (KUSER_SHARED_DATA)</td></tr><tr><td><strong>Kernel mode</strong></td><td><strong>0xFFFF8000&#96;… - 0xFFFFFFFF&#96;… &nbsp;(shared, 128 TB)</strong></td></tr><tr><td></td><td>Kernel image (ntoskrnl.exe)</td></tr><tr><td></td><td>Kernel drivers &middot; kernel stacks</td></tr><tr><td></td><td>Paged / NonPaged pool</td></tr><tr><td></td><td>HAL</td></tr></tbody></table></div>
+
+<p>User-mode code cannot access anything in the kernel half. The CPU enforces this - any attempt to read/write kernel addresses from Ring 3 causes an access violation.</p>
+<p><strong>KUSER_SHARED_DATA</strong> - A special page mapped read-only into every process at <code>0x7FFE0000</code>. Contains system time, processor info, Windows version. Useful for shellcode that needs system info without making API calls.</p>
+<h2 id="aslr-address-space-layout-randomization">ASLR - Address Space Layout Randomization</h2>
+<p>Each time a process starts, its EXE, DLLs, stack, and heap are loaded at randomized addresses:</p>
+<div class="highlight"><pre><span></span><code>First run:
+  ntdll.dll at 0x7FFB10000000
+  kernel32  at 0x7FFB0E000000
+
+Second run:
+  ntdll.dll at 0x7FFA85000000   ← different
+  kernel32  at 0x7FFA83000000   ← different
+</code></pre></div>
+
+<p>ASLR makes exploitation harder because you can't predict addresses. Bypassing ASLR is a core challenge in exploit development (covered in Chapter 22).</p>
+<p><strong>System DLLs share ASLR bases across processes</strong> - within a single boot, ntdll.dll loads at the same address in every process. The address changes on reboot. This is relevant for injection: if you know ntdll's base in your process, you know it in the target process too.</p>
+<h2 id="important-system-processes">Important System Processes</h2>
+<table>
+<thead>
+<tr>
+<th>Process</th>
+<th>Role</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>System (PID 4)</td>
+<td>Kernel threads</td>
+<td>Hosts kernel-mode threads</td>
+</tr>
+<tr>
+<td>smss.exe</td>
+<td>Session Manager</td>
+<td>First user-mode process, creates sessions</td>
+</tr>
+<tr>
+<td>csrss.exe</td>
+<td>Client/Server Runtime</td>
+<td>One per session, manages console</td>
+</tr>
+<tr>
+<td>wininit.exe</td>
+<td>Windows Init</td>
+<td>Starts services.exe, lsass.exe</td>
+</tr>
+<tr>
+<td>services.exe</td>
+<td>Service Control Manager</td>
+<td>Manages Windows services</td>
+</tr>
+<tr>
+<td>lsass.exe</td>
+<td>Local Security Authority</td>
+<td>Authentication, credential storage - primary target for credential dumping</td>
+</tr>
+<tr>
+<td>svchost.exe</td>
+<td>Service Host</td>
+<td>Hosts multiple services in one process - common injection target (many instances running)</td>
+</tr>
+<tr>
+<td>explorer.exe</td>
+<td>Windows Shell</td>
+<td>User's desktop - common injection target</td>
+</tr>
+<tr>
+<td>winlogon.exe</td>
+<td>Logon Manager</td>
+<td>Handles Ctrl+Alt+Del, logon</td>
+</tr>
+</tbody>
+</table>
+<h3 id="protected-processes">Protected Processes</h3>
+<p>Windows has a Protected Process Light (PPL) mechanism that prevents even admin-level processes from opening handles to certain processes:</p>
+<div class="highlight"><pre><span></span><code>PPL-protected processes:
+  - lsass.exe (when RunAsPPL is enabled)
+  - csrss.exe
+  - smss.exe
+  - Antimalware services (EDR)
+
+Even with SYSTEM privileges, you can't:
+  - OpenProcess() with PROCESS_VM_READ
+  - Dump their memory
+  - Inject code into them
+</code></pre></div>
+
+<p>PPL is enforced by the kernel. Bypassing it requires a kernel-mode exploit or a vulnerable signed driver (known as Bring Your Own Vulnerable Driver - BYOVD).</p>
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>Windows has two privilege levels: user mode (Ring 3) and kernel mode (Ring 0)</li>
+<li>Every privileged operation requires a syscall to cross the boundary</li>
+<li>ntdll.dll is the gateway - it contains syscall stubs that EDRs hook</li>
+<li>Each process has its own isolated virtual address space</li>
+<li>ASLR randomizes addresses on each boot (but system DLLs share bases within a boot)</li>
+<li>Protected processes (PPL) add kernel-enforced protection beyond normal access controls</li>
+<li>Understanding this architecture is prerequisite to understanding how EDRs work and how to evade them</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="00-introduction.html"><span class="dir">&#8592; Previous</span><span class="ttl">Introduction: The Descent</span></a><a class="next" href="02-processes-threads-memory.html"><span class="dir">Next &#8594;</span><span class="ttl">Processes, Threads &amp; Memory</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#the-ring-model" class="h2">The Ring Model</a>
+<a href="#why-this-matters" class="h3">Why This Matters</a>
+<a href="#the-nt-architecture" class="h2">The NT Architecture</a>
+<a href="#key-components" class="h3">Key Components</a>
+<a href="#the-win32-subsystem" class="h2">The Win32 Subsystem</a>
+<a href="#session-and-window-station-architecture" class="h2">Session and Window Station Architecture</a>
+<a href="#virtual-address-space-layout" class="h2">Virtual Address Space Layout</a>
+<a href="#aslr-address-space-layout-randomization" class="h2">ASLR - Address Space Layout Randomization</a>
+<a href="#important-system-processes" class="h2">Important System Processes</a>
+<a href="#protected-processes" class="h3">Protected Processes</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

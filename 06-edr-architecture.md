@@ -1,8 +1,8 @@
-# 06 — EDR Architecture
+# 06 - EDR Architecture
 
 ## What Is an EDR?
 
-An EDR (Endpoint Detection and Response) is a security product that monitors, detects, and responds to threats on an endpoint (workstation, server). Unlike traditional antivirus that relies primarily on file signatures, EDR monitors behavior — it watches what programs do, not just what they look like.
+An EDR (Endpoint Detection and Response) is a security product that monitors, detects, and responds to threats on an endpoint (workstation, server). Unlike traditional antivirus that relies primarily on file signatures, EDR monitors behavior - it watches what programs do, not just what they look like.
 
 Major EDR products: CrowdStrike Falcon, SentinelOne, Microsoft Defender for Endpoint, Carbon Black, Elastic EDR, Cortex XDR, Cybereason, Sophos Intercept X.
 
@@ -10,44 +10,7 @@ Major EDR products: CrowdStrike Falcon, SentinelOne, Microsoft Defender for Endp
 
 An EDR has components in every layer of the system:
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                    Cloud Backend                         │
-│  Threat intelligence, ML models, centralized analysis   │
-│  Alert dashboard, incident response, automated response │
-╠═════════════════════════════════════════════════════════╣
-│                                                         │
-│  ┌──── User Mode ────────────────────────────────────┐ │
-│  │                                                    │ │
-│  │  EDR Agent Process (main service)                  │ │
-│  │  ├── Manages hooks and monitoring                  │ │
-│  │  ├── Processes telemetry from kernel driver         │ │
-│  │  ├── Runs local detection rules                    │ │
-│  │  ├── Communicates with cloud backend               │ │
-│  │  └── Executes response actions (kill, isolate)     │ │
-│  │                                                    │ │
-│  │  EDR DLL (injected into every process)             │ │
-│  │  ├── Hooks ntdll.dll functions                     │ │
-│  │  ├── Monitors AMSI scans                           │ │
-│  │  └── Reports to the agent process                  │ │
-│  │                                                    │ │
-│  └────────────────────────────────────────────────────┘ │
-│                                                         │
-│  ┌──── Kernel Mode ──────────────────────────────────┐ │
-│  │                                                    │ │
-│  │  EDR Kernel Driver (.sys)                          │ │
-│  │  ├── Kernel callbacks (process, thread, image)     │ │
-│  │  ├── Object callbacks (handle monitoring)          │ │
-│  │  ├── Filesystem minifilter (file I/O monitoring)   │ │
-│  │  ├── Network filter (WFP — connection monitoring)  │ │
-│  │  ├── Registry callbacks (reg key monitoring)       │ │
-│  │  ├── ETW consumer (system telemetry)               │ │
-│  │  └── Tamper protection (prevent agent termination) │ │
-│  │                                                    │ │
-│  └────────────────────────────────────────────────────┘ │
-│                                                         │
-└─────────────────────────────────────────────────────────┘
-```
+<div class="diagram"><div class="diagram-cap">Where an EDR lives - every layer of the system</div><ul class="tree"><li><span class="t hl">Cloud Backend</span> <span class="d">threat intel, ML models, dashboards, automated response</span></li><li><span class="t">Endpoint</span><ul><li><span class="t">User Mode</span><ul><li><span class="t">EDR Agent Process</span> <span class="d">the main service</span><ul><li><span class="t">manages hooks &amp; monitoring</span></li><li><span class="t">processes kernel telemetry</span></li><li><span class="t">runs local detection rules</span></li><li><span class="t">talks to the cloud</span></li><li><span class="t">executes response (kill, isolate)</span></li></ul></li><li><span class="t">EDR DLL</span> <span class="d">injected into every process</span><ul><li><span class="t hl">hooks ntdll.dll functions</span></li><li><span class="t">monitors AMSI scans</span></li><li><span class="t">reports to the agent</span></li></ul></li></ul></li><li><span class="t">Kernel Mode</span><ul><li><span class="t">EDR Kernel Driver (.sys)</span><ul><li><span class="t">kernel callbacks</span> <span class="d">process, thread, image</span></li><li><span class="t">object callbacks</span> <span class="d">handle monitoring</span></li><li><span class="t">filesystem minifilter</span></li><li><span class="t">network filter (WFP)</span></li><li><span class="t">registry callbacks</span></li><li><span class="t">ETW consumer</span></li><li><span class="t">tamper protection</span></li></ul></li></ul></li></ul></li></ul></div>
 
 ## User-Mode Component: The Injected DLL
 
@@ -55,14 +18,14 @@ When a new process starts, the EDR's kernel driver gets notified (via `PsSetCrea
 
 Once loaded, the EDR DLL:
 
-1. **Hooks ntdll.dll functions** — patches critical functions with jumps to the EDR's handler code
-2. **Monitors API calls** — logs every hooked call with its arguments, call stack, and thread context
-3. **Applies detection rules** — checks for suspicious patterns (RWX allocation, remote thread creation, etc.)
-4. **Reports telemetry** — sends data back to the agent process via shared memory, named pipes, or ETW
+1. **Hooks ntdll.dll functions** - patches critical functions with jumps to the EDR's handler code
+2. **Monitors API calls** - logs every hooked call with its arguments, call stack, and thread context
+3. **Applies detection rules** - checks for suspicious patterns (RWX allocation, remote thread creation, etc.)
+4. **Reports telemetry** - sends data back to the agent process via shared memory, named pipes, or ETW
 
 ### What Gets Hooked
 
-The EDR doesn't hook everything — that would be too expensive. It targets the most security-relevant functions:
+The EDR doesn't hook everything - that would be too expensive. It targets the most security-relevant functions:
 
 **Process/Thread:**
 - `NtCreateProcess` / `NtCreateUserProcess`
@@ -84,47 +47,34 @@ The EDR doesn't hook everything — that would be too expensive. It targets the 
 **Other:**
 - `NtCreateFile`
 - `NtLoadDriver`
-- `LdrLoadDll` (internal — DLL loading)
+- `LdrLoadDll` (internal - DLL loading)
 - `NtSetInformationThread` (hide thread from debugger)
 
 ### DLL Injection Methods Used by EDRs
 
 EDRs use different methods to get their DLL into every process:
 
-1. **AppInit_DLLs** — old method, loads into every GUI process
-2. **Image File Execution Options** — registry-based, can target specific processes
-3. **Kernel-mode APC injection** — inject during process creation (before the process runs)
-4. **`PsSetLoadImageNotifyRoutine` + APC** — the kernel driver detects ntdll loading and injects the EDR DLL via APC
+1. **AppInit_DLLs** - old method, loads into every GUI process
+2. **Image File Execution Options** - registry-based, can target specific processes
+3. **Kernel-mode APC injection** - inject during process creation (before the process runs)
+4. **`PsSetLoadImageNotifyRoutine` + APC** - the kernel driver detects ntdll loading and injects the EDR DLL via APC
 
-The kernel APC method is most common in modern EDRs. The DLL is loaded very early — often before the application's own DLLs, making it hard to avoid.
+The kernel APC method is most common in modern EDRs. The DLL is loaded very early - often before the application's own DLLs, making it hard to avoid.
 
 ## User-Mode Component: The Agent Process
 
 The main EDR service runs as a protected process (PPL) or with anti-tamper mechanisms:
 
-```
-EDR Agent Process:
-  ├── Receives telemetry from injected DLLs and kernel driver
-  ├── Correlates events (e.g., "process A allocated RWX memory, 
-  │   wrote shellcode, created remote thread into process B")
-  ├── Runs behavioral rules and ML models
-  ├── Sends events to cloud for deeper analysis
-  ├── Receives threat intelligence updates
-  └── Takes response actions:
-       ├── Kill malicious process
-       ├── Quarantine file
-       ├── Isolate the endpoint from network
-       └── Collect forensic data
-```
+<div class="diagram"><div class="diagram-cap">The agent process correlates and responds</div><ul class="tree"><li><span class="t">EDR Agent Process</span><ul><li><span class="t">receives telemetry</span> <span class="d">from injected DLLs and the kernel driver</span></li><li><span class="t">correlates events</span> <span class="d">e.g. RWX alloc &rarr; write shellcode &rarr; remote thread into another process</span></li><li><span class="t">runs behavioural rules &amp; ML models</span></li><li><span class="t">sends events to the cloud</span></li><li><span class="t">receives threat-intel updates</span></li><li><span class="t">takes response actions</span><ul><li><span class="t">kill the process</span></li><li><span class="t">quarantine the file</span></li><li><span class="t">isolate the endpoint</span></li><li><span class="t">collect forensics</span></li></ul></li></ul></li></ul></div>
 
 ### Tamper Protection
 
 EDR agents protect themselves against termination:
 
-- Run as **Protected Process Light (PPL)** — kernel prevents opening handles with terminate access
-- **Kernel driver watchdog** — driver monitors the agent process and restarts it if killed
-- **Service recovery** — Windows service manager restarts the service on failure
-- **Object callbacks** — kernel driver filters `OpenProcess` calls targeting the agent, stripping dangerous access rights
+- Run as **Protected Process Light (PPL)** - kernel prevents opening handles with terminate access
+- **Kernel driver watchdog** - driver monitors the agent process and restarts it if killed
+- **Service recovery** - Windows service manager restarts the service on failure
+- **Object callbacks** - kernel driver filters `OpenProcess` calls targeting the agent, stripping dangerous access rights
 
 Killing an EDR agent from user mode requires a kernel-mode exploit or a BYOVD (Bring Your Own Vulnerable Driver) attack.
 
@@ -158,7 +108,7 @@ ObRegisterCallbacks(&CallbackRegistration, &RegistrationHandle);
 // This is how EDRs prevent tools from getting full access to lsass.exe
 ```
 
-### Object Callbacks — Deep Dive
+### Object Callbacks - Deep Dive
 
 `ObRegisterCallbacks` is critical for EDR self-protection and credential theft prevention:
 
@@ -186,7 +136,7 @@ OB_PREOP_CALLBACK_STATUS ProcessHandleCallback(PVOID context, POB_PRE_OPERATION_
 }
 ```
 
-When Mimikatz tries `OpenProcess(PROCESS_ALL_ACCESS, lsass_pid)`, the callback strips the access rights, and Mimikatz gets a handle that can't read memory — credential dumping fails.
+When Mimikatz tries `OpenProcess(PROCESS_ALL_ACCESS, lsass_pid)`, the callback strips the access rights, and Mimikatz gets a handle that can't read memory - credential dumping fails.
 
 ### Filesystem Minifilter
 
@@ -241,32 +191,7 @@ Monitors for persistence mechanisms like adding run keys, creating services, reg
 
 When something happens on the endpoint, it flows through the detection pipeline:
 
-```
-Event occurs (API call, file write, process creation)
-    │
-    ▼
-Telemetry collection (hooks, callbacks, ETW)
-    │
-    ▼
-Local analysis (agent process)
-    ├── Signature matching (known bad file hashes, byte patterns)
-    ├── Behavioral rules (suspicious API sequence detection)
-    ├── ML model (anomaly detection)
-    └── Heuristic analysis (entropy of memory, code characteristics)
-    │
-    ▼
-Cloud analysis (deep inspection)
-    ├── Threat intelligence correlation
-    ├── Sandbox detonation (run suspicious files in isolated VM)
-    ├── Cross-customer correlation ("is this happening elsewhere?")
-    └── Advanced ML models (more compute available)
-    │
-    ▼
-Decision
-    ├── Allow (clean)
-    ├── Alert (suspicious — notify SOC)
-    └── Block + Response (malicious — kill process, quarantine, isolate)
-```
+<div class="diagram"><div class="diagram-cap">The detection pipeline</div><div class="flow down"><div class="node">Event occurs<span class="ns">API call, file write, process creation</span></div><span class="arr">&#9660;</span><div class="node">Telemetry collection<span class="ns">hooks, callbacks, ETW</span></div><span class="arr">&#9660;</span><div class="node">Local analysis <span class="ns">agent process</span><ul><li>signature matching</li><li>behavioural rules</li><li>ML anomaly detection</li><li>heuristics (entropy, code shape)</li></ul></div><span class="arr">&#9660;</span><div class="node">Cloud analysis <span class="ns">deep inspection</span><ul><li>threat-intel correlation</li><li>sandbox detonation</li><li>cross-customer correlation</li><li>heavier ML models</li></ul></div><span class="arr">&#9660;</span><div class="node hl">Decision <ul><li>Allow (clean)</li><li>Alert (notify SOC)</li><li>Block + respond (kill, quarantine, isolate)</li></ul></div></div></div>
 
 ## Telemetry vs Detection
 
@@ -280,10 +205,10 @@ An EDR might collect telemetry on everything but only alert on specific patterns
 
 ### Visibility Gaps
 
-1. **Pre-hook window** — between process creation and EDR DLL injection, there's a brief window where hooks aren't in place. Early Bird injection exploits this.
-2. **Unhooked functions** — EDRs don't hook everything. If a function isn't hooked, it's invisible.
-3. **Direct syscalls** — bypass all user-mode hooks. The kernel sees the call but the user-mode analysis doesn't.
-4. **Kernel limitations** — kernel callbacks provide less detail than user-mode hooks (no full argument logging in some cases).
+1. **Pre-hook window** - between process creation and EDR DLL injection, there's a brief window where hooks aren't in place. Early Bird injection exploits this.
+2. **Unhooked functions** - EDRs don't hook everything. If a function isn't hooked, it's invisible.
+3. **Direct syscalls** - bypass all user-mode hooks. The kernel sees the call but the user-mode analysis doesn't.
+4. **Kernel limitations** - kernel callbacks provide less detail than user-mode hooks (no full argument logging in some cases).
 
 ### Performance Constraints
 
@@ -313,13 +238,13 @@ Behavioral rules                → Varying attack patterns, living off the land
 ## Key Takeaways
 
 1. EDR operates at three levels: injected DLL (user mode), agent process, and kernel driver
-2. User-mode hooks intercept API calls in ntdll — this is the primary bypass target
+2. User-mode hooks intercept API calls in ntdll - this is the primary bypass target
 3. Kernel callbacks provide un-bypassable (from user mode) visibility into process, thread, and image events
-4. Object callbacks strip access rights — this is how EDR protects lsass and itself
+4. Object callbacks strip access rights - this is how EDR protects lsass and itself
 5. The detection pipeline correlates telemetry locally and in the cloud
 6. EDR has structural weaknesses: the pre-hook window, performance limits, and the user/kernel boundary
-7. Effective evasion targets multiple layers simultaneously — syscalls alone aren't enough if behavioral detection catches the pattern
+7. Effective evasion targets multiple layers simultaneously - syscalls alone aren't enough if behavioral detection catches the pattern
 
 ---
 
-[← Previous: 05 — Windows APIs & The Syscall Path](05-windows-apis-and-syscalls.md) | [Next: 07 — User-Mode Hooking →](07-user-mode-hooks.md)
+[← Previous: 05 - Windows APIs & The Syscall Path](05-windows-apis-and-syscalls.md) | [Next: 07 - User-Mode Hooking →](07-user-mode-hooks.md)

@@ -1,8 +1,8 @@
-# 10 — AMSI & Script-Level Defenses
+# 10 - AMSI & Script-Level Defenses
 
 ## What Is AMSI?
 
-AMSI (Antimalware Scan Interface) is a Windows API that lets applications send content to the installed antimalware product for scanning before execution. It's the reason obfuscated PowerShell gets caught — AMSI sees the deobfuscated version.
+AMSI (Antimalware Scan Interface) is a Windows API that lets applications send content to the installed antimalware product for scanning before execution. It's the reason obfuscated PowerShell gets caught - AMSI sees the deobfuscated version.
 
 ## How AMSI Works
 
@@ -23,7 +23,7 @@ The critical insight: AMSI scans the **final, deobfuscated content**. All the en
 
 ## AMSI Integration Points
 
-AMSI isn't just for PowerShell — it's integrated into multiple components:
+AMSI isn't just for PowerShell - it's integrated into multiple components:
 
 ```
 PowerShell      → scans script blocks before execution
@@ -53,7 +53,7 @@ AmsiScanBuffer(amsiContext, scriptContent, contentLength,
 
 // 4. Check result
 if (result >= AMSI_RESULT_DETECTED) {
-    // Block execution — malware detected
+    // Block execution - malware detected
     printf("This script contains malicious content.\n");
 } else {
     // Allow execution
@@ -66,12 +66,12 @@ AmsiUninitialize(amsiContext);
 ```
 
 The key functions in `amsi.dll`:
-- `AmsiInitialize` — creates an AMSI context
-- `AmsiOpenSession` — opens a scan session
-- `AmsiScanBuffer` — sends content for scanning (this is the main target for bypass)
-- `AmsiScanString` — string variant of ScanBuffer
-- `AmsiCloseSession` — closes session
-- `AmsiUninitialize` — cleanup
+- `AmsiInitialize` - creates an AMSI context
+- `AmsiOpenSession` - opens a scan session
+- `AmsiScanBuffer` - sends content for scanning (this is the main target for bypass)
+- `AmsiScanString` - string variant of ScanBuffer
+- `AmsiCloseSession` - closes session
+- `AmsiUninitialize` - cleanup
 
 ## AMSI Bypass Techniques
 
@@ -135,7 +135,7 @@ HANDLE hFile = CreateFile("C:\\Windows\\System32\\amsi.dll", GENERIC_READ,
 // ... map, find .text section, overwrite ...
 ```
 
-Wait — this doesn't help. EDR patches amsi.dll, and you want to bypass AMSI, not restore EDR's hooks. The typical flow is:
+Wait - this doesn't help. EDR patches amsi.dll, and you want to bypass AMSI, not restore EDR's hooks. The typical flow is:
 1. You patch AMSI → bypass it
 2. EDR detects the patch → alerts
 
@@ -172,7 +172,7 @@ AddVectoredExceptionHandler(1, [](EXCEPTION_POINTERS *ep) -> LONG {
 ```
 
 **Advantages:**
-- No memory modification — EDR integrity checks see clean amsi.dll
+- No memory modification - EDR integrity checks see clean amsi.dll
 - Hardware breakpoints are per-thread, not visible in the process's memory
 
 ### 5. Forcing AMSI Initialization Failure
@@ -186,7 +186,7 @@ Corrupt the AMSI context before it initializes:
 
 ### 6. AMSI Provider Manipulation
 
-AMSI is a broker — it passes scans to registered providers (Defender, EDR). You can deregister the provider:
+AMSI is a broker - it passes scans to registered providers (Defender, EDR). You can deregister the provider:
 
 ```
 Registry: HKLM\SOFTWARE\Microsoft\AMSI\Providers\{GUID}
@@ -209,12 +209,12 @@ Full Language Mode:
   ✓ XAML workflows
 
 Constrained Language Mode:
-  ✗ Add-Type — blocked
-  ✗ COM objects — blocked
-  ✗ Reflection — blocked
-  ✗ Unapproved .NET types — blocked
-  ✗ Custom classes — blocked
-  ✗ XAML — blocked
+  ✗ Add-Type - blocked
+  ✗ COM objects - blocked
+  ✗ Reflection - blocked
+  ✗ Unapproved .NET types - blocked
+  ✗ Custom classes - blocked
+  ✗ XAML - blocked
   ✓ Basic cmdlets only
 ```
 
@@ -304,20 +304,20 @@ Layer 4: ETW               → Patch EtwEventWrite
 Layer 5: EDR hooks         → Syscalls or unhooking for any native calls
 ```
 
-This is why many operators have shifted from PowerShell to compiled C#/.NET tools or even C/C++ — fewer layers to bypass.
+This is why many operators have shifted from PowerShell to compiled C#/.NET tools or even C/C++ - fewer layers to bypass.
 
 ---
 
 ## Key Takeaways
 
-1. AMSI scans deobfuscated content before execution — encoding and obfuscation alone don't help
+1. AMSI scans deobfuscated content before execution - encoding and obfuscation alone don't help
 2. AMSI is integrated into PowerShell, .NET, VBScript, and Office VBA
 3. Patching AmsiScanBuffer is the most common bypass but is detectable via integrity checks
 4. Hardware breakpoint bypasses avoid memory modification detection
-5. CLM restricts PowerShell's dangerous features — bypass by downgrading, using allowed paths, or switching to compiled tools
+5. CLM restricts PowerShell's dangerous features - bypass by downgrading, using allowed paths, or switching to compiled tools
 6. Script Block Logging persists script content to disk even with AMSI bypassed
 7. The layered defenses around PowerShell are why offensive tooling has shifted toward compiled languages
 
 ---
 
-[← Previous: 09 — ETW](09-etw.md) | [Next: 11 — Shellcode & Loaders →](11-shellcode-and-loaders.md)
+[← Previous: 09 - ETW](09-etw.md) | [Next: 11 - Shellcode & Loaders →](11-shellcode-and-loaders.md)

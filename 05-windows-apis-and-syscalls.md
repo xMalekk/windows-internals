@@ -1,25 +1,10 @@
-# 05 — Windows APIs & The Syscall Path
+# 05 - Windows APIs & The Syscall Path
 
 ## The API Layers
 
 When your program calls a Windows API, it passes through multiple layers before reaching the kernel:
 
-```
-Your Code
-  │
-  ▼
-Win32 API (kernel32.dll / kernelbase.dll)
-  │  CreateFileA() — friendly, documented API
-  ▼
-NT API (ntdll.dll)
-  │  NtCreateFile() — low-level, partially documented
-  ▼
-Syscall Instruction
-  │  CPU transitions from Ring 3 → Ring 0
-  ▼
-Kernel (ntoskrnl.exe)
-     System Service Dispatcher → IoCreateFile()
-```
+<div class="diagram"><div class="diagram-cap">The path of a Windows API call to the kernel</div><div class="flow down"><div class="node">Your code</div><span class="arr">&#9660;</span><div class="node">Win32 API<span class="ns">kernel32 / kernelbase - CreateFileA(), friendly &amp; documented</span></div><span class="arr">&#9660;</span><div class="node">NT API<span class="ns">ntdll - NtCreateFile(), low-level</span></div><span class="arr">&#9660;</span><div class="node hl">syscall instruction<span class="ns">CPU goes Ring 3 &rarr; Ring 0</span></div><span class="arr">&#9660;</span><div class="node">Kernel (ntoskrnl.exe)<span class="ns">System Service Dispatcher &rarr; IoCreateFile()</span></div></div></div>
 
 ### Layer 1: Win32 API (kernel32.dll)
 
@@ -62,7 +47,7 @@ NTSTATUS status = NtCreateFile(
 );
 ```
 
-These functions are the **syscall stubs** — each one is just a few instructions that set up the syscall number and execute the `syscall` instruction.
+These functions are the **syscall stubs** - each one is just a few instructions that set up the syscall number and execute the `syscall` instruction.
 
 ### Layer 3: The Syscall
 
@@ -75,7 +60,7 @@ NtCreateFile:
     mov eax, 0x55             ; syscall number for NtCreateFile
     test byte ptr [7FFE0308h], 1  ; check SystemCall type
     jne  use_int2e            ; fallback to int 2Eh if needed
-    syscall                   ; fast syscall — transitions to Ring 0
+    syscall                   ; fast syscall - transitions to Ring 0
     ret
 ```
 
@@ -94,7 +79,7 @@ The `syscall` instruction:
 3. Calls the corresponding kernel function
 4. Returns the result via `sysret` instruction
 
-## The SSDT — System Service Descriptor Table
+## The SSDT - System Service Descriptor Table
 
 The SSDT is a table in kernel memory that maps syscall numbers to kernel functions:
 
@@ -156,11 +141,11 @@ The syscall convention is slightly different:
 
 ```
 Syscall number:      EAX
-First argument:      R10 (not RCX — syscall overwrites RCX with the return address)
+First argument:      R10 (not RCX - syscall overwrites RCX with the return address)
 Remaining args:      RDX, R8, R9, stack
 ```
 
-That's why every syscall stub starts with `mov r10, rcx` — it saves the first argument in R10 before the `syscall` instruction clobbers RCX.
+That's why every syscall stub starts with `mov r10, rcx` - it saves the first argument in R10 before the `syscall` instruction clobbers RCX.
 
 ## Common API Pairs
 
@@ -188,17 +173,17 @@ Understanding which Win32 API maps to which NT function:
 
 ## Undocumented vs Documented
 
-Microsoft documents the Win32 API layer thoroughly. The NT API (ntdll functions starting with `Nt` or `Zw`) is partially documented — some functions are in the Windows Driver Kit docs, but many aren't officially documented.
+Microsoft documents the Win32 API layer thoroughly. The NT API (ntdll functions starting with `Nt` or `Zw`) is partially documented - some functions are in the Windows Driver Kit docs, but many aren't officially documented.
 
 However, the NT API is stable across versions (syscall stubs change, but the function signatures rarely do). Offensive tools rely heavily on undocumented NT APIs because:
 
-1. They're lower level — fewer security checks and logging
-2. They're the last user-mode stop — no more layers between you and the kernel
+1. They're lower level - fewer security checks and logging
+2. They're the last user-mode stop - no more layers between you and the kernel
 3. Calling them directly bypasses any hooks in kernel32/kernelbase
 
 ## API Hashing
 
-Shellcode can't have strings like `"LoadLibraryA"` visible — they'd be caught by static analysis. Instead, function names are pre-computed as hashes:
+Shellcode can't have strings like `"LoadLibraryA"` visible - they'd be caught by static analysis. Instead, function names are pre-computed as hashes:
 
 ```c
 // Hash function (example: DJB2)
@@ -217,7 +202,7 @@ DWORD hash(const char *str) {
 // until it finds a match
 ```
 
-This is called **API hashing** and is used by virtually all shellcode. Different hash algorithms are used (DJB2, CRC32, ROR13, custom) — if you can identify the algorithm, you can look up what functions the shellcode resolves.
+This is called **API hashing** and is used by virtually all shellcode. Different hash algorithms are used (DJB2, CRC32, ROR13, custom) - if you can identify the algorithm, you can look up what functions the shellcode resolves.
 
 ## Dynamic API Resolution
 
@@ -240,7 +225,7 @@ HMODULE hWs2 = myLoadLibraryA("ws2_32.dll");
 // ... resolve connect, send, recv, etc.
 ```
 
-The EXE's import table is clean — it doesn't import anything suspicious. All the interesting functions are resolved at runtime through pointer variables.
+The EXE's import table is clean - it doesn't import anything suspicious. All the interesting functions are resolved at runtime through pointer variables.
 
 ## API Monitoring
 
@@ -268,20 +253,20 @@ DR7 = enable DR0 and DR1 as execution breakpoints
 
 Hardware breakpoints don't modify code (unlike software breakpoints that insert `int 3`), so they're invisible to integrity checks. Some advanced EDRs use hardware breakpoints for monitoring.
 
-**Attackers also use hardware breakpoints** for AMSI/ETW bypass — set a breakpoint on `AmsiScanBuffer`, and in the exception handler, modify the return value to "clean" and continue execution. No memory patching needed.
+**Attackers also use hardware breakpoints** for AMSI/ETW bypass - set a breakpoint on `AmsiScanBuffer`, and in the exception handler, modify the return value to "clean" and continue execution. No memory patching needed.
 
 ---
 
 ## Key Takeaways
 
 1. APIs flow through layers: Win32 (kernel32) → NT (ntdll) → syscall → kernel
-2. ntdll syscall stubs are the last user-mode code before kernel transition — that's where EDR hooks
-3. Syscall numbers (SSNs) change per Windows version — offensive tools resolve them dynamically
+2. ntdll syscall stubs are the last user-mode code before kernel transition - that's where EDR hooks
+3. Syscall numbers (SSNs) change per Windows version - offensive tools resolve them dynamically
 4. The calling convention difference matters: regular calls use RCX for arg1, syscalls use R10
 5. API hashing hides suspicious function names from static analysis
 6. Dynamic resolution at runtime keeps the import table clean
-7. The SSDT maps syscall numbers to kernel functions — it's protected by PatchGuard on modern Windows
+7. The SSDT maps syscall numbers to kernel functions - it's protected by PatchGuard on modern Windows
 
 ---
 
-[← Previous: 04 — DLLs & The Loader](04-dlls-and-loading.md) | [Next: 06 — EDR Architecture →](06-edr-architecture.md)
+[← Previous: 04 - DLLs & The Loader](04-dlls-and-loading.md) | [Next: 06 - EDR Architecture →](06-edr-architecture.md)

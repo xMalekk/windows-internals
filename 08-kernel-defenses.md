@@ -1,6 +1,6 @@
-# 08 — Kernel-Mode Defenses
+# 08 - Kernel-Mode Defenses
 
-Kernel-mode defenses are the hardest to bypass from user mode because they operate at Ring 0. No amount of ntdll unhooking or syscall evasion can bypass a kernel callback — the kernel itself generates the event.
+Kernel-mode defenses are the hardest to bypass from user mode because they operate at Ring 0. No amount of ntdll unhooking or syscall evasion can bypass a kernel callback - the kernel itself generates the event.
 
 ## Kernel Callbacks
 
@@ -55,7 +55,7 @@ void ThreadNotifyCallback(
 }
 ```
 
-Remote thread creation (CreateRemoteThread) triggers this callback with a `ProcessId` that doesn't match the calling process — a clear indicator of injection.
+Remote thread creation (CreateRemoteThread) triggers this callback with a `ProcessId` that doesn't match the calling process - a clear indicator of injection.
 
 ### Image Load Notify Callback
 
@@ -159,9 +159,9 @@ FLT_PREOP_CALLBACK_STATUS PreWrite(
 - Shadow copy deletion
 
 **Evasion:**
-- Fileless attacks — never write the payload to disk
-- Direct volume access — read disk sectors directly, bypassing the filesystem filter
-- Rename before write — write to a benign extension, then rename
+- Fileless attacks - never write the payload to disk
+- Direct volume access - read disk sectors directly, bypassing the filesystem filter
+- Rename before write - write to a benign extension, then rename
 
 ## Registry Callbacks
 
@@ -211,14 +211,14 @@ Protected structures:
   - SSDT (System Service Descriptor Table)
   - IDT (Interrupt Descriptor Table)
   - GDT (Global Descriptor Table)
-  - MSR registers (LSTAR — syscall entry point)
+  - MSR registers (LSTAR - syscall entry point)
   - Critical kernel code (ntoskrnl.exe .text section)
   - Kernel object types
 ```
 
 If any of these are modified (e.g., an SSDT hook), PatchGuard triggers a **BSOD (Blue Screen of Death)** with `CRITICAL_STRUCTURE_CORRUPTION`.
 
-PatchGuard makes kernel-mode hooking by EDRs impossible — they can't hook the SSDT or patch kernel functions. That's why modern EDRs rely on the callback mechanism instead of patching.
+PatchGuard makes kernel-mode hooking by EDRs impossible - they can't hook the SSDT or patch kernel functions. That's why modern EDRs rely on the callback mechanism instead of patching.
 
 **PatchGuard itself can be bypassed** by sophisticated attackers (timing attacks, finding and disabling the PatchGuard contexts), but it's complex and risk of BSOD is high.
 
@@ -226,22 +226,7 @@ PatchGuard makes kernel-mode hooking by EDRs impossible — they can't hook the 
 
 On systems with Virtualization-Based Security (VBS):
 
-```
-┌───────────────────────────────┐
-│  Normal Windows (VTL 0)       │
-│  Ring 3: Applications         │
-│  Ring 0: Kernel + Drivers     │
-├───────────────────────────────┤
-│  Secure Kernel (VTL 1)        │
-│  Credential Guard             │
-│  HVCI enforcement             │
-│  Isolated from VTL 0          │
-╠═══════════════════════════════╣
-│  Hypervisor                   │
-│  Controls both VTLs           │
-│  Enforces code integrity      │
-└───────────────────────────────┘
-```
+<div class="diagram"><div class="diagram-cap">Virtualization-Based Security - VTLs</div><div class="stack"><div class="layer"><span class="lt">Normal Windows - VTL 0</span><span class="ls">Ring 3 apps &middot; Ring 0 kernel + drivers</span></div><div class="layer accent"><span class="lt">Secure Kernel - VTL 1</span><span class="ls">Credential Guard &middot; HVCI &middot; isolated from VTL 0</span></div><div class="boundary">enforced by the layer below</div><div class="layer"><span class="lt">Hypervisor</span><span class="ls">controls both VTLs, enforces code integrity</span></div></div></div>
 
 HVCI prevents:
 - Loading unsigned kernel drivers (blocks BYOVD with unsigned drivers)
@@ -252,7 +237,7 @@ This significantly raises the bar for kernel-mode attacks. Even with Ring 0 acce
 
 ## Credential Guard
 
-Part of VBS — isolates credential material (NTLM hashes, Kerberos tickets) in the Secure Kernel (VTL 1):
+Part of VBS - isolates credential material (NTLM hashes, Kerberos tickets) in the Secure Kernel (VTL 1):
 
 ```
 Without Credential Guard:
@@ -265,13 +250,13 @@ With Credential Guard:
 
 Even with SYSTEM or kernel access in VTL 0, you can't read VTL 1 memory. The hypervisor enforces the boundary.
 
-## BYOVD — Bring Your Own Vulnerable Driver
+## BYOVD - Bring Your Own Vulnerable Driver
 
 When all user-mode evasion is exhausted, attackers turn to the kernel by loading a legitimate signed driver with a known vulnerability:
 
 ```
 1. Find a signed driver with a known vulnerability
-   (many exist — old hardware drivers, OEM tools, etc.)
+   (many exist - old hardware drivers, OEM tools, etc.)
 2. Load it on the target (requires admin privileges)
 3. Exploit the vulnerability to get arbitrary kernel read/write
 4. Use kernel access to:
@@ -282,10 +267,10 @@ When all user-mode evasion is exhausted, attackers turn to the kernel by loading
 ```
 
 **Common vulnerable drivers used:**
-- `RTCore64.sys` (MSI Afterburner) — arbitrary read/write
-- `dbutil_2_3.sys` (Dell BIOS utility) — arbitrary read/write
-- `gdrv.sys` (Gigabyte) — arbitrary read/write
-- `IQVW64E.sys` (Intel Network Adapter) — arbitrary read/write
+- `RTCore64.sys` (MSI Afterburner) - arbitrary read/write
+- `dbutil_2_3.sys` (Dell BIOS utility) - arbitrary read/write
+- `gdrv.sys` (Gigabyte) - arbitrary read/write
+- `IQVW64E.sys` (Intel Network Adapter) - arbitrary read/write
 
 **Detection:**
 - EDR monitors driver loading (image load callback)
@@ -323,14 +308,14 @@ Tools like **PPLKiller** and **PPLmedic** use vulnerable drivers to remove PPL p
 
 ## Key Takeaways
 
-1. Kernel callbacks are the backbone of EDR detection — they fire at the kernel level and can't be bypassed from user mode
+1. Kernel callbacks are the backbone of EDR detection - they fire at the kernel level and can't be bypassed from user mode
 2. Object callbacks enable EDR to protect lsass and itself by stripping handle access rights
-3. Minifilters monitor all file I/O — fileless attacks evade them
+3. Minifilters monitor all file I/O - fileless attacks evade them
 4. PatchGuard prevents SSDT/kernel patching, forcing EDRs to use callbacks instead
 5. HVCI and Credential Guard raise the bar even beyond Ring 0 by isolating critical operations in VTL 1
-6. BYOVD is the real-world approach to bypassing kernel defenses — load a signed vulnerable driver
+6. BYOVD is the real-world approach to bypassing kernel defenses - load a signed vulnerable driver
 7. With kernel access, all user-mode and most kernel-mode EDR defenses can be disabled
 
 ---
 
-[← Previous: 07 — User-Mode Hooking](07-user-mode-hooks.md) | [Next: 09 — ETW →](09-etw.md)
+[← Previous: 07 - User-Mode Hooking](07-user-mode-hooks.md) | [Next: 09 - ETW →](09-etw.md)

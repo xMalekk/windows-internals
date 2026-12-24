@@ -1,4 +1,4 @@
-# 16 — Call Stack Spoofing
+# 16 - Call Stack Spoofing
 
 Direct and indirect syscalls bypass user-mode hooks, but modern EDRs have a second line of detection: **call stack analysis**. When a syscall enters the kernel, the EDR's kernel driver examines the calling thread's stack to determine where the call originated. If the return addresses don't point to known, legitimate modules, the call is flagged as shellcode or an injected payload.
 
@@ -25,7 +25,7 @@ NtAllocateVirtualMemory       ← syscall being made
   ← 0x00001A0040050          ← return address in unbacked memory
 ```
 
-The return address `0x00001A0040050` doesn't fall inside any loaded module. It's in a private, unbacked memory region — almost certainly shellcode or injected code. Immediate detection.
+The return address `0x00001A0040050` doesn't fall inside any loaded module. It's in a private, unbacked memory region - almost certainly shellcode or injected code. Immediate detection.
 
 ### A suspicious call stack (direct syscall from a loader)
 
@@ -34,7 +34,7 @@ NtAllocateVirtualMemory       ← syscall (not from ntdll!)
   ← loader.exe + 0x2A00      ← the syscall instruction is in the loader
 ```
 
-The `syscall` instruction came from `loader.exe`, not from `ntdll.dll`. Legitimate programs never contain `syscall` instructions — they always go through ntdll. The EDR flags this as a direct syscall bypass attempt.
+The `syscall` instruction came from `loader.exe`, not from `ntdll.dll`. Legitimate programs never contain `syscall` instructions - they always go through ntdll. The EDR flags this as a direct syscall bypass attempt.
 
 ## How EDRs Walk the Stack
 
@@ -42,26 +42,7 @@ The `syscall` instruction came from `loader.exe`, not from `ntdll.dll`. Legitima
 
 The traditional approach uses frame pointers (RBP) to walk the call chain:
 
-```
-Stack layout with frame pointers:
-
-High addresses
-┌─────────────────────────┐
-│ Caller's RBP            │ ← saved frame pointer
-│ Return address          │ ← where to return after function B
-│ Function B locals       │
-│ Current RBP ────────────┼──→ points to caller's saved RBP
-│ Return address          │ ← where to return after function C
-│ Function C locals       │
-│ RSP (current)           │
-└─────────────────────────┘
-Low addresses
-
-Walk:
-  1. Read [RBP]     → get previous RBP
-  2. Read [RBP + 8] → get return address
-  3. Follow the chain upward
-```
+<div class="diagram"><div class="diagram-cap">Walking the stack with frame pointers (RBP)</div><div class="stack-cap">High addresses</div><div class="stack mem"><div class="layer"><span class="lt">Caller's RBP</span><span class="ls">saved frame pointer</span></div><div class="layer"><span class="lt">Return address</span><span class="ls">return into function B</span></div><div class="layer"><span class="lt">Function B locals</span></div><div class="layer accent"><span class="lt">Current RBP</span><span class="ls">&rarr; points to caller's saved RBP</span></div><div class="layer"><span class="lt">Return address</span><span class="ls">return into function C</span></div><div class="layer"><span class="lt">Function C locals</span></div><div class="layer"><span class="lt">RSP (current)</span></div></div><div class="stack-cap bot">Low addresses</div><ol style="font-size:13.5px;color:var(--body);margin:10px 0 0 1.2em"><li>Read <code>[RBP]</code> &rarr; previous RBP</li><li>Read <code>[RBP + 8]</code> &rarr; return address</li><li>Follow the chain upward</li></ol></div>
 
 ### RtlVirtualUnwind-based stack walking
 
@@ -83,7 +64,7 @@ RtlVirtualUnwind(
 // Repeat to walk up the entire stack
 ```
 
-The key detail: `RtlVirtualUnwind` finds `RUNTIME_FUNCTION` entries by searching the PE's `.pdata` section. If the current `Rip` doesn't fall within any module, or the module has no `.pdata` entry for that address, the unwinding fails — signaling unbacked or anomalous code.
+The key detail: `RtlVirtualUnwind` finds `RUNTIME_FUNCTION` entries by searching the PE's `.pdata` section. If the current `Rip` doesn't fall within any module, or the module has no `.pdata` entry for that address, the unwinding fails - signaling unbacked or anomalous code.
 
 ### What EDR checks at each frame
 
@@ -185,13 +166,13 @@ TpReleaseWork(work);
 ```
 
 **Why this works:**
-The thread pool callback runs on a system-managed worker thread. The call stack naturally contains `ntdll!TppWorkerThread` → `kernel32!BaseThreadInitThunk` — perfectly legitimate. The EDR sees a normal thread pool callback, not shellcode.
+The thread pool callback runs on a system-managed worker thread. The call stack naturally contains `ntdll!TppWorkerThread` → `kernel32!BaseThreadInitThunk` - perfectly legitimate. The EDR sees a normal thread pool callback, not shellcode.
 
 **Limitation:** Your callback address still needs to be in a legitimate module or at least in backed memory. If the callback function is in unbacked memory, the first frame in the stack is still suspicious.
 
 ### Timer Callbacks (CreateTimerQueueTimer)
 
-Similar to thread pool abuse — execute code via a timer callback:
+Similar to thread pool abuse - execute code via a timer callback:
 
 ```c
 VOID CALLBACK TimerCallback(PVOID Parameter, BOOLEAN TimerOrWaitFired) {
@@ -258,10 +239,10 @@ Normal:
 Stack Desync:
   1. Set up arguments
   2. Push a FAKE return address (pointing into kernel32)
-  3. JMP to the syscall stub (not CALL — no real return address pushed)
+  3. JMP to the syscall stub (not CALL - no real return address pushed)
   4. Syscall sees fake return address on top of stack
   5. When the function returns, it goes to kernel32 (the fake address)
-  6. kernel32 gadget (a RET) pops the next address — which we also control
+  6. kernel32 gadget (a RET) pops the next address - which we also control
   7. Eventually returns to our real code
 ```
 
@@ -333,7 +314,7 @@ Spoofed:
   ; 5 bytes before (0x4FFB): random instructions, not a CALL ✗
 ```
 
-**Counter:** Choose gadget addresses that are preceded by a CALL instruction. In large modules, many RET instructions follow a CALL chain — scan for addresses where `[addr - 5]` starts with `E8` (relative CALL) or `FF 15` (indirect CALL through IAT).
+**Counter:** Choose gadget addresses that are preceded by a CALL instruction. In large modules, many RET instructions follow a CALL chain - scan for addresses where `[addr - 5]` starts with `E8` (relative CALL) or `FF 15` (indirect CALL through IAT).
 
 ### Unwind consistency checks
 
@@ -356,14 +337,14 @@ The bottom of every stack should trace back to a legitimate thread start routine
 
 ## Key Takeaways
 
-1. Call stack analysis is the EDR's answer to direct/indirect syscalls — it looks at WHERE the call came from, not HOW it was made
+1. Call stack analysis is the EDR's answer to direct/indirect syscalls - it looks at WHERE the call came from, not HOW it was made
 2. Each return address is validated against loaded modules, their `.pdata` sections, and preceding CALL instructions
 3. Thread pool abuse (TpAllocWork, timers) provides the cleanest call stacks because callbacks run on system-managed threads
 4. SilentMoonwalk constructs synthetic frames using real `.pdata` entries for complete stack coherence
-5. Simple spoofing (pushing fake addresses) fails against `.pdata`-based unwinding — frame sizes must match
+5. Simple spoofing (pushing fake addresses) fails against `.pdata`-based unwinding - frame sizes must match
 6. ROP-style approaches are the most thorough but most complex
 7. Combining module stomping (code runs from a real module's address) with call stack spoofing is the most complete evasion of stack-based detection
 
 ---
 
-[← Previous: 15 — Unhooking Techniques](15-unhooking.md) | [Next: 17 — Sleep Obfuscation →](17-sleep-obfuscation.md)
+[← Previous: 15 - Unhooking Techniques](15-unhooking.md) | [Next: 17 - Sleep Obfuscation →](17-sleep-obfuscation.md)

@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sleep Obfuscation · Malek Abbes</title>
+<meta name="description" content="Ekko, Foliage, Gargoyle, timer-based encryption, ROP chains.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html" class="active"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="16-call-stack-spoofing.html">&#8592; Call Stack Spoofing</a><a href="18-amsi-etw-bypass.html">AMSI &amp; ETW Bypasses &#8594;</a></nav>
+  <span class="kicker">Part III · OFFENSIVE TRADECRAFT · Chapter 17 &middot; 10 min read</span>
+  <h1>Sleep Obfuscation</h1>
+  <article class="prose">
+<h2 id="the-problem">The Problem</h2>
+<p>A beacon spends most of its time sleeping - waiting between C2 callbacks. During that sleep window, the beacon's shellcode sits in memory as readable, executable bytes. EDR memory scanners run periodically, and if they scan during a sleep cycle (which is most of the time), they find the beacon.</p>
+<div class="highlight"><pre><span></span><code>Beacon lifecycle:
+
+  [Wake] Execute → call C2 → receive task → execute task → send results
+    |
+  [Sleep 60 seconds]         ← 98% of the time is spent here
+    |                           shellcode is in memory, unencrypted
+    |                           memory scanner finds it
+  [Wake] Execute → call C2 → ...
+</code></pre></div>
+
+<p>Even with module stomping (shellcode lives in a legitimate DLL's memory), the shellcode's byte patterns are detectable by YARA rules or signature matching during a scan.</p>
+<h2 id="the-solution-encrypt-during-sleep">The Solution: Encrypt During Sleep</h2>
+<p>Encrypt the beacon's memory region before sleeping and decrypt it after waking up:</p>
+<div class="highlight"><pre><span></span><code>[Wake] Decrypt shellcode → Execute → Encrypt shellcode → [Sleep] → repeat
+
+During sleep:
+  Memory contents: encrypted garbage
+  Memory protection: RW (not executable)
+  Scanner finds: nothing recognizable
+</code></pre></div>
+
+<h3 id="the-chicken-and-egg-problem">The chicken-and-egg problem</h3>
+<p>If the shellcode encrypts itself, what decrypts it when it's time to wake up? The decryption routine can't be in the encrypted region - it would be encrypted too.</p>
+<p>Solutions:</p>
+<ol>
+<li><strong>Timer callbacks</strong> - register a system timer that fires after the sleep interval. The timer callback (running from system code) decrypts the beacon.</li>
+<li><strong>APC callbacks</strong> - queue an APC that decrypts the beacon.</li>
+<li><strong>External thread</strong> - a separate thread handles the encrypt/decrypt cycle.</li>
+</ol>
+<h2 id="ekko-timer-based-sleep-obfuscation">Ekko - Timer-Based Sleep Obfuscation</h2>
+<p>Ekko uses <code>CreateTimerQueueTimer</code> to schedule the encryption and decryption as system timer callbacks. The entire cycle runs from system thread pool threads - no beacon code executes during the process.</p>
+<h3 id="how-ekko-works">How Ekko works</h3>
+<div class="highlight"><pre><span></span><code>Step 1: Beacon sets up the following chain of timer callbacks:
+  Timer 1 (fires at T=0):     NtContinue → sets RIP to VirtualProtect(RW)
+  Timer 2 (fires at T=0+ε):   NtContinue → sets RIP to SystemFunction032 (RC4 encrypt)
+  Timer 3 (fires at T=sleep): NtContinue → sets RIP to SystemFunction032 (RC4 decrypt)
+  Timer 4 (fires at T=sleep+ε): NtContinue → sets RIP to VirtualProtect(RX)
+
+Step 2: Beacon calls WaitForSingleObject(event, sleep_time) to sleep
+
+Step 3: Timer 1 fires → the thread pool executes VirtualProtect, making beacon memory RW
+Step 4: Timer 2 fires → SystemFunction032 RC4-encrypts the beacon in place
+         (beacon is now encrypted garbage, not executable, not scannable)
+Step 5: ... sleep interval passes ...
+Step 6: Timer 3 fires → SystemFunction032 RC4-decrypts the beacon
+Step 7: Timer 4 fires → VirtualProtect makes beacon memory RX again
+Step 8: WaitForSingleObject returns → beacon wakes up, decrypted and executable
+</code></pre></div>
+
+<h3 id="key-api-systemfunction032">Key API: SystemFunction032</h3>
+<p><code>SystemFunction032</code> is an undocumented function in <code>advapi32.dll</code> that performs RC4 encryption/decryption. It's a Microsoft-signed function already present in every Windows process - no suspicious DLL loads, no custom crypto implementation.</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// SystemFunction032 prototype</span>
+<span class="k">typedef</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">Length</span><span class="p">;</span>
+<span class="w">    </span><span class="n">DWORD</span><span class="w"> </span><span class="n">MaximumLength</span><span class="p">;</span>
+<span class="w">    </span><span class="n">PBYTE</span><span class="w"> </span><span class="n">Buffer</span><span class="p">;</span>
+<span class="p">}</span><span class="w"> </span><span class="n">USTRING</span><span class="p">;</span>
+
+<span class="k">typedef</span><span class="w"> </span><span class="n">NTSTATUS</span><span class="w"> </span><span class="p">(</span><span class="n">WINAPI</span><span class="w"> </span><span class="o">*</span><span class="n">pSystemFunction032</span><span class="p">)(</span><span class="n">USTRING</span><span class="w"> </span><span class="o">*</span><span class="n">data</span><span class="p">,</span><span class="w"> </span><span class="n">USTRING</span><span class="w"> </span><span class="o">*</span><span class="n">key</span><span class="p">);</span>
+
+<span class="c1">// Usage:</span>
+<span class="n">USTRING</span><span class="w"> </span><span class="n">data</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">beaconSize</span><span class="p">,</span><span class="w"> </span><span class="n">beaconSize</span><span class="p">,</span><span class="w"> </span><span class="n">beaconAddress</span><span class="w"> </span><span class="p">};</span>
+<span class="n">USTRING</span><span class="w"> </span><span class="n">key</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">keyLen</span><span class="p">,</span><span class="w"> </span><span class="n">keyLen</span><span class="p">,</span><span class="w"> </span><span class="n">keyBuffer</span><span class="w"> </span><span class="p">};</span>
+
+<span class="c1">// Encrypt (RC4 is symmetric - same call encrypts and decrypts)</span>
+<span class="n">SystemFunction032</span><span class="p">(</span><span class="o">&amp;</span><span class="n">data</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">key</span><span class="p">);</span>
+<span class="c1">// ... sleep ...</span>
+<span class="n">SystemFunction032</span><span class="p">(</span><span class="o">&amp;</span><span class="n">data</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">key</span><span class="p">);</span><span class="w">  </span><span class="c1">// decrypt with same key</span>
+</code></pre></div>
+
+<h3 id="key-api-ntcontinue">Key API: NtContinue</h3>
+<p><code>NtContinue</code> takes a <code>CONTEXT</code> structure and resumes execution with those register values. Ekko uses it to set <code>RIP</code> to the address of <code>VirtualProtect</code> or <code>SystemFunction032</code>, effectively making the system thread pool call these functions with controlled arguments.</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Simplified: set up a CONTEXT that will call VirtualProtect</span>
+<span class="n">CONTEXT</span><span class="w"> </span><span class="n">ctx</span><span class="p">;</span>
+<span class="n">memset</span><span class="p">(</span><span class="o">&amp;</span><span class="n">ctx</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">ctx</span><span class="p">));</span>
+<span class="n">ctx</span><span class="p">.</span><span class="n">ContextFlags</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CONTEXT_FULL</span><span class="p">;</span>
+
+<span class="n">ctx</span><span class="p">.</span><span class="n">Rip</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD64</span><span class="p">)</span><span class="n">VirtualProtect</span><span class="p">;</span><span class="w">     </span><span class="c1">// function to call</span>
+<span class="n">ctx</span><span class="p">.</span><span class="n">Rcx</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD64</span><span class="p">)</span><span class="n">beaconAddress</span><span class="p">;</span><span class="w">       </span><span class="c1">// arg1: address</span>
+<span class="n">ctx</span><span class="p">.</span><span class="n">Rdx</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD64</span><span class="p">)</span><span class="n">beaconSize</span><span class="p">;</span><span class="w">          </span><span class="c1">// arg2: size</span>
+<span class="n">ctx</span><span class="p">.</span><span class="n">R8</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">;</span><span class="w">               </span><span class="c1">// arg3: new protection</span>
+<span class="n">ctx</span><span class="p">.</span><span class="n">R9</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD64</span><span class="p">)</span><span class="o">&amp;</span><span class="n">oldProtect</span><span class="p">;</span><span class="w">         </span><span class="c1">// arg4: old protection</span>
+<span class="n">ctx</span><span class="p">.</span><span class="n">Rsp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">DWORD64</span><span class="p">)</span><span class="n">spoofedStack</span><span class="p">;</span><span class="w">        </span><span class="c1">// stack pointer</span>
+
+<span class="c1">// Timer callback calls NtContinue(&amp;ctx, FALSE)</span>
+<span class="c1">// Result: VirtualProtect is called from a system thread with a clean stack</span>
+</code></pre></div>
+
+<h3 id="the-full-ekko-flow-in-pseudocode">The full Ekko flow in pseudocode</h3>
+<div class="highlight"><pre><span></span><code><span class="kt">void</span><span class="w"> </span><span class="nf">EkkoSleep</span><span class="p">(</span><span class="n">DWORD</span><span class="w"> </span><span class="n">sleepMs</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">HANDLE</span><span class="w"> </span><span class="n">hEvent</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CreateEvent</span><span class="p">(</span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">,</span><span class="w"> </span><span class="n">FALSE</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="w">    </span><span class="n">HANDLE</span><span class="w"> </span><span class="n">hTimerQueue</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CreateTimerQueue</span><span class="p">();</span>
+<span class="w">    </span><span class="n">CONTEXT</span><span class="w"> </span><span class="n">ctxBackup</span><span class="p">;</span>
+
+<span class="w">    </span><span class="c1">// Save current thread context</span>
+<span class="w">    </span><span class="n">RtlCaptureContext</span><span class="p">(</span><span class="o">&amp;</span><span class="n">ctxBackup</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Generate random RC4 key</span>
+<span class="w">    </span><span class="n">BYTE</span><span class="w"> </span><span class="n">key</span><span class="p">[</span><span class="mi">16</span><span class="p">];</span>
+<span class="w">    </span><span class="n">GenerateRandom</span><span class="p">(</span><span class="n">key</span><span class="p">,</span><span class="w"> </span><span class="mi">16</span><span class="p">);</span>
+
+<span class="w">    </span><span class="n">USTRING</span><span class="w"> </span><span class="n">dataStruct</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">beaconSize</span><span class="p">,</span><span class="w"> </span><span class="n">beaconSize</span><span class="p">,</span><span class="w"> </span><span class="n">beaconAddr</span><span class="w"> </span><span class="p">};</span>
+<span class="w">    </span><span class="n">USTRING</span><span class="w"> </span><span class="n">keyStruct</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="mi">16</span><span class="p">,</span><span class="w"> </span><span class="mi">16</span><span class="p">,</span><span class="w"> </span><span class="n">key</span><span class="w"> </span><span class="p">};</span>
+
+<span class="w">    </span><span class="c1">// Timer 1: VirtualProtect(beaconAddr, beaconSize, PAGE_READWRITE, &amp;old)</span>
+<span class="w">    </span><span class="n">CONTEXT</span><span class="w"> </span><span class="n">ctx1</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BuildContext</span><span class="p">(</span><span class="n">VirtualProtect</span><span class="p">,</span><span class="w"> </span><span class="n">beaconAddr</span><span class="p">,</span><span class="w"> </span><span class="n">beaconSize</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">old</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Timer 2: SystemFunction032(&amp;dataStruct, &amp;keyStruct) - ENCRYPT</span>
+<span class="w">    </span><span class="n">CONTEXT</span><span class="w"> </span><span class="n">ctx2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BuildContext</span><span class="p">(</span><span class="n">SystemFunction032</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">dataStruct</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">keyStruct</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Timer 3: SystemFunction032(&amp;dataStruct, &amp;keyStruct) - DECRYPT</span>
+<span class="w">    </span><span class="n">CONTEXT</span><span class="w"> </span><span class="n">ctx3</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BuildContext</span><span class="p">(</span><span class="n">SystemFunction032</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">dataStruct</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">keyStruct</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Timer 4: VirtualProtect(beaconAddr, beaconSize, PAGE_EXECUTE_READ, &amp;old)</span>
+<span class="w">    </span><span class="n">CONTEXT</span><span class="w"> </span><span class="n">ctx4</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BuildContext</span><span class="p">(</span><span class="n">VirtualProtect</span><span class="p">,</span><span class="w"> </span><span class="n">beaconAddr</span><span class="p">,</span><span class="w"> </span><span class="n">beaconSize</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_EXECUTE_READ</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">old</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Timer 5: SetEvent(hEvent) - wake up the beacon</span>
+<span class="w">    </span><span class="n">CONTEXT</span><span class="w"> </span><span class="n">ctx5</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BuildContext</span><span class="p">(</span><span class="n">SetEvent</span><span class="p">,</span><span class="w"> </span><span class="n">hEvent</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Schedule timers</span>
+<span class="w">    </span><span class="n">HANDLE</span><span class="w"> </span><span class="n">t1</span><span class="p">,</span><span class="w"> </span><span class="n">t2</span><span class="p">,</span><span class="w"> </span><span class="n">t3</span><span class="p">,</span><span class="w"> </span><span class="n">t4</span><span class="p">,</span><span class="w"> </span><span class="n">t5</span><span class="p">;</span>
+<span class="w">    </span><span class="n">CreateTimerQueueTimer</span><span class="p">(</span><span class="o">&amp;</span><span class="n">t1</span><span class="p">,</span><span class="w"> </span><span class="n">hTimerQueue</span><span class="p">,</span><span class="w"> </span><span class="n">NtContinueCallback</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span>
+<span class="w">    </span><span class="n">CreateTimerQueueTimer</span><span class="p">(</span><span class="o">&amp;</span><span class="n">t2</span><span class="p">,</span><span class="w"> </span><span class="n">hTimerQueue</span><span class="p">,</span><span class="w"> </span><span class="n">NtContinueCallback</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx2</span><span class="p">,</span><span class="w"> </span><span class="mi">100</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span>
+<span class="w">    </span><span class="n">CreateTimerQueueTimer</span><span class="p">(</span><span class="o">&amp;</span><span class="n">t3</span><span class="p">,</span><span class="w"> </span><span class="n">hTimerQueue</span><span class="p">,</span><span class="w"> </span><span class="n">NtContinueCallback</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx3</span><span class="p">,</span><span class="w"> </span><span class="n">sleepMs</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span>
+<span class="w">    </span><span class="n">CreateTimerQueueTimer</span><span class="p">(</span><span class="o">&amp;</span><span class="n">t4</span><span class="p">,</span><span class="w"> </span><span class="n">hTimerQueue</span><span class="p">,</span><span class="w"> </span><span class="n">NtContinueCallback</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx4</span><span class="p">,</span><span class="w"> </span><span class="n">sleepMs</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">100</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span>
+<span class="w">    </span><span class="n">CreateTimerQueueTimer</span><span class="p">(</span><span class="o">&amp;</span><span class="n">t5</span><span class="p">,</span><span class="w"> </span><span class="n">hTimerQueue</span><span class="p">,</span><span class="w"> </span><span class="n">NtContinueCallback</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">ctx5</span><span class="p">,</span><span class="w"> </span><span class="n">sleepMs</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">200</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span>
+
+<span class="w">    </span><span class="c1">// Sleep until the event is signaled (by Timer 5)</span>
+<span class="w">    </span><span class="n">WaitForSingleObject</span><span class="p">(</span><span class="n">hEvent</span><span class="p">,</span><span class="w"> </span><span class="n">INFINITE</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// Beacon is now decrypted and executable - continue operations</span>
+<span class="w">    </span><span class="n">DeleteTimerQueue</span><span class="p">(</span><span class="n">hTimerQueue</span><span class="p">);</span>
+<span class="w">    </span><span class="n">CloseHandle</span><span class="p">(</span><span class="n">hEvent</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<h3 id="why-ekko-is-effective">Why Ekko is effective</h3>
+<ul>
+<li><strong>No beacon code runs during sleep</strong> - all operations are performed by system timer callbacks</li>
+<li><strong>Memory is encrypted</strong> - scanners see random bytes</li>
+<li><strong>Memory is not executable during sleep</strong> - <code>PAGE_READWRITE</code> instead of <code>PAGE_EXECUTE_READ</code></li>
+<li><strong>Clean call stacks</strong> - timer callbacks run from <code>ntdll!TppTimerQueueExpiration</code> and system thread pool routines</li>
+<li><strong>No custom crypto</strong> - uses Microsoft's <code>SystemFunction032</code>, which is a legitimate system function</li>
+</ul>
+<h2 id="foliage-apc-based-sleep-obfuscation">Foliage - APC-Based Sleep Obfuscation</h2>
+<p>Instead of timer callbacks, Foliage uses <strong>Asynchronous Procedure Calls (APCs)</strong> to schedule the encrypt/decrypt cycle.</p>
+<div class="highlight"><pre><span></span><code>Concept:
+  1. Queue an APC to encrypt the beacon
+  2. Queue an APC to change memory protection to RW
+  3. Enter alertable wait (SleepEx / WaitForSingleObjectEx)
+  4. APCs execute: encrypt + protect
+  5. ... sleep ...
+  6. Timer fires → queues decrypt APCs
+  7. APCs execute: decrypt + restore RX
+  8. Beacon wakes up
+</code></pre></div>
+
+<h3 id="apc-mechanism">APC mechanism</h3>
+<p>APCs execute when a thread enters an <strong>alertable wait state</strong> (<code>SleepEx</code>, <code>WaitForSingleObjectEx</code>, <code>MsgWaitForMultipleObjectsEx</code> with <code>bAlertable = TRUE</code>).</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Queue an APC to encrypt</span>
+<span class="n">QueueUserAPC</span><span class="p">(</span><span class="n">EncryptAPC</span><span class="p">,</span><span class="w"> </span><span class="n">GetCurrentThread</span><span class="p">(),</span><span class="w"> </span><span class="p">(</span><span class="n">ULONG_PTR</span><span class="p">)</span><span class="o">&amp;</span><span class="n">params</span><span class="p">);</span>
+
+<span class="c1">// Enter alertable wait - APC fires</span>
+<span class="n">SleepEx</span><span class="p">(</span><span class="n">sleepTime</span><span class="p">,</span><span class="w"> </span><span class="n">TRUE</span><span class="p">);</span>
+
+<span class="c1">// After sleep, decrypt APC runs</span>
+</code></pre></div>
+
+<h3 id="foliage-vs-ekko">Foliage vs Ekko</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Ekko</th>
+<th>Foliage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mechanism</td>
+<td>Timer queue</td>
+<td>APC queue</td>
+</tr>
+<tr>
+<td>Execution context</td>
+<td>System thread pool</td>
+<td>Current thread (alertable wait)</td>
+</tr>
+<tr>
+<td>Call stack during encrypt/decrypt</td>
+<td>System timer threads</td>
+<td>Current thread with APC frames</td>
+</tr>
+<tr>
+<td>Complexity</td>
+<td>Higher (cross-thread context manipulation)</td>
+<td>Lower</td>
+</tr>
+</tbody>
+</table>
+<h2 id="gargoyle-rop-based-sleep-obfuscation">Gargoyle - ROP-Based Sleep Obfuscation</h2>
+<p>Gargoyle uses Return-Oriented Programming to build the entire encrypt/sleep/decrypt cycle from ROP gadgets in legitimate modules.</p>
+<h3 id="concept">Concept</h3>
+<div class="highlight"><pre><span></span><code>Instead of calling VirtualProtect and SystemFunction032 directly (which leaves traces),
+build a ROP chain that does:
+
+1. VirtualProtect(beacon, RW)         - via gadgets in kernel32
+2. SystemFunction032(encrypt)         - via gadgets in advapi32
+3. WaitForSingleObject(event, sleep)  - via gadgets in kernel32
+4. SystemFunction032(decrypt)         - via gadgets in advapi32
+5. VirtualProtect(beacon, RX)         - via gadgets in kernel32
+6. Return to beacon                   - continue execution
+</code></pre></div>
+
+<p>The entire chain runs through legitimate module addresses. At no point does the instruction pointer leave backed module memory.</p>
+<h3 id="gargoyles-original-approach">Gargoyle's original approach</h3>
+<p>The original Gargoyle technique focuses on making the beacon's memory non-executable during sleep and using a timer to trigger a ROP chain that re-enables execution:</p>
+<div class="highlight"><pre><span></span><code>1. Set up a ROP chain on the stack:
+   - VirtualProtect(beaconAddr, PAGE_EXECUTE_READWRITE)
+   - JMP beacon_entry
+
+2. Register a timer callback that triggers the ROP chain
+   - The callback uses SetThreadContext to redirect a thread to the ROP chain
+
+3. VirtualProtect(beaconAddr, PAGE_READWRITE)  - mark non-executable
+
+4. Sleep (beacon is NX, undetectable as code)
+
+5. Timer fires → ROP chain runs:
+   - VirtualProtect(PAGE_EXECUTE_READWRITE) → beacon is executable again
+   - JMP to beacon → beacon resumes
+</code></pre></div>
+
+<h3 id="advantages-of-rop-based-sleep">Advantages of ROP-based sleep</h3>
+<ul>
+<li>Entire execution chain through legitimate module addresses</li>
+<li>No suspicious function calls from unbacked memory</li>
+<li>Call stack is clean at every point</li>
+<li>Combines sleep obfuscation with call stack spoofing</li>
+</ul>
+<h3 id="challenges">Challenges</h3>
+<ul>
+<li>Finding suitable gadgets in the target system's loaded modules</li>
+<li>Gadget addresses change with ASLR (must be resolved at runtime)</li>
+<li>Complex to implement correctly - one wrong stack alignment crashes the process</li>
+<li>Slower execution due to many small gadget jumps</li>
+</ul>
+<h2 id="combining-module-stomping-sleep-obfuscation">Combining Module Stomping + Sleep Obfuscation</h2>
+<p>The strongest configuration combines both techniques:</p>
+<div class="highlight"><pre><span></span><code>Module stomping:
+  Beacon code overwrites mshtml.dll's .text section
+  → Execution comes from mshtml.dll's address range
+  → Call stacks show mshtml.dll, not unbacked memory
+
+Sleep obfuscation:
+  During sleep, mshtml.dll's .text is encrypted
+  → Memory scanner sees encrypted garbage in mshtml.dll's code section
+  → Memory protection is RW (not executable)
+
+Combined result:
+  While awake: beacon runs from mshtml.dll - looks legitimate
+  While asleep: mshtml.dll contains encrypted noise - nothing to detect
+</code></pre></div>
+
+<div class="highlight"><pre><span></span><code>Timeline:
+
+  [AWAKE]
+  mshtml.dll .text = beacon shellcode (executable, appears as mshtml code)
+  EDR sees: normal execution from a loaded Microsoft DLL ✓
+    |
+  [ENCRYPT + SLEEP]
+  mshtml.dll .text = encrypted garbage (RW, not executable)
+  EDR scanner sees: some corrupted DLL code, not matching any signatures ✓
+    |
+  [DECRYPT + WAKE]
+  mshtml.dll .text = beacon shellcode again
+  EDR sees: normal execution from mshtml.dll ✓
+</code></pre></div>
+
+<h2 id="detection-methods">Detection Methods</h2>
+<h3 id="timerapc-pattern-detection">Timer/APC pattern detection</h3>
+<p>EDRs can monitor for the pattern:</p>
+<ol>
+<li><code>CreateTimerQueueTimer</code> with a short initial delay</li>
+<li>Followed by <code>VirtualProtect</code> on a code section</li>
+<li>Followed by <code>WaitForSingleObject</code></li>
+</ol>
+<p>Behavioral detection flags this sequence even if individual calls look benign.</p>
+<h3 id="memory-permission-flip-detection">Memory permission flip detection</h3>
+<p>The Threat Intelligence ETW provider logs <code>NtProtectVirtualMemory</code> calls. A pattern of:</p>
+<div class="highlight"><pre><span></span><code>RX → RW → RX → RW → RX (repeating)
+</code></pre></div>
+
+<p>on the same memory region is a strong indicator of sleep obfuscation.</p>
+<h3 id="periodic-memory-scanning-timing">Periodic memory scanning timing</h3>
+<p>Some EDRs vary their scan timing to catch beacons during the brief awake window. If the beacon is awake for even a second, a well-timed scan catches it.</p>
+<h3 id="systemfunction032-monitoring">SystemFunction032 monitoring</h3>
+<p>If <code>SystemFunction032</code> is called on large memory regions that happen to coincide with code sections, it's suspicious. EDRs can hook this function specifically.</p>
+<h3 id="thread-state-analysis">Thread state analysis</h3>
+<p>During sleep, the beacon's thread is in a wait state. The EDR can examine:</p>
+<ul>
+<li>What object is the thread waiting on? (an event set by a timer = suspicious)</li>
+<li>Does the thread have unusual timer registrations?</li>
+<li>Is the thread's wait correlated with periodic network activity?</li>
+</ul>
+<h3 id="heap-based-detection">Heap-based detection</h3>
+<p>Ekko and similar techniques leave artifacts in heap memory - the <code>CONTEXT</code> structures, <code>USTRING</code> structures, and RC4 keys. These can be found by scanning heap allocations.</p>
+<h3 id="call-stack-during-sleep">Call stack during sleep</h3>
+<p>Even during sleep, the thread has a call stack showing <code>WaitForSingleObject</code>. The EDR can check:</p>
+<ul>
+<li>Where was the wait initiated from?</li>
+<li>Is the calling module suspicious?</li>
+<li>Are there timer/APC registrations from unbacked memory?</li>
+</ul>
+<h2 id="evolution-of-sleep-obfuscation">Evolution of Sleep Obfuscation</h2>
+<div class="highlight"><pre><span></span><code>Gen 1: No sleep obfuscation
+  → Beacon detectable 100% of the time via memory scan
+
+Gen 2: Basic XOR encryption during sleep (Ekko)
+  → Memory encrypted, but permission changes and SystemFunction032 usage detectable
+
+Gen 3: ROP-based encryption (Gargoyle)
+  → No direct API calls from beacon, but timer registration patterns detectable
+
+Gen 4: Module stomping + ROP sleep + stack spoofing
+  → Minimal footprint: code in legitimate module, encrypted during sleep,
+    all API calls through ROP with clean stacks
+
+Gen 5: Beacon hibernation + on-demand wake
+  → Beacon fully encrypted in memory indefinitely
+  → External trigger (network packet, registry change) wakes it
+  → Minimizes awake time to seconds
+</code></pre></div>
+
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>Beacons sleep 98%+ of the time - memory scanning during sleep is the primary detection risk</li>
+<li>Sleep obfuscation encrypts beacon memory and removes executable permissions during sleep</li>
+<li>Ekko uses timer callbacks to schedule encrypt/decrypt cycles from system thread pool threads</li>
+<li>Foliage uses APCs (lighter weight, same thread) for the same purpose</li>
+<li>Gargoyle uses ROP chains through legitimate modules for maximum stealth</li>
+<li>Combining module stomping + sleep obfuscation is the strongest approach: legitimate module address while awake, encrypted garbage while sleeping</li>
+<li>EDRs detect sleep obfuscation through permission flip patterns, timer/APC registration analysis, and timed memory scans</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="16-call-stack-spoofing.html"><span class="dir">&#8592; Previous</span><span class="ttl">Call Stack Spoofing</span></a><a class="next" href="18-amsi-etw-bypass.html"><span class="dir">Next &#8594;</span><span class="ttl">AMSI &amp; ETW Bypasses</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#the-problem" class="h2">The Problem</a>
+<a href="#the-solution-encrypt-during-sleep" class="h2">The Solution: Encrypt During Sleep</a>
+<a href="#the-chicken-and-egg-problem" class="h3">The chicken-and-egg problem</a>
+<a href="#ekko-timer-based-sleep-obfuscation" class="h2">Ekko - Timer-Based Sleep Obfuscation</a>
+<a href="#how-ekko-works" class="h3">How Ekko works</a>
+<a href="#key-api-systemfunction032" class="h3">Key API: SystemFunction032</a>
+<a href="#key-api-ntcontinue" class="h3">Key API: NtContinue</a>
+<a href="#the-full-ekko-flow-in-pseudocode" class="h3">The full Ekko flow in pseudocode</a>
+<a href="#why-ekko-is-effective" class="h3">Why Ekko is effective</a>
+<a href="#foliage-apc-based-sleep-obfuscation" class="h2">Foliage - APC-Based Sleep Obfuscation</a>
+<a href="#apc-mechanism" class="h3">APC mechanism</a>
+<a href="#foliage-vs-ekko" class="h3">Foliage vs Ekko</a>
+<a href="#gargoyle-rop-based-sleep-obfuscation" class="h2">Gargoyle - ROP-Based Sleep Obfuscation</a>
+<a href="#concept" class="h3">Concept</a>
+<a href="#gargoyles-original-approach" class="h3">Gargoyle's original approach</a>
+<a href="#advantages-of-rop-based-sleep" class="h3">Advantages of ROP-based sleep</a>
+<a href="#challenges" class="h3">Challenges</a>
+<a href="#combining-module-stomping-sleep-obfuscation" class="h2">Combining Module Stomping + Sleep Obfuscation</a>
+<a href="#detection-methods" class="h2">Detection Methods</a>
+<a href="#timerapc-pattern-detection" class="h3">Timer/APC pattern detection</a>
+<a href="#memory-permission-flip-detection" class="h3">Memory permission flip detection</a>
+<a href="#periodic-memory-scanning-timing" class="h3">Periodic memory scanning timing</a>
+<a href="#systemfunction032-monitoring" class="h3">SystemFunction032 monitoring</a>
+<a href="#thread-state-analysis" class="h3">Thread state analysis</a>
+<a href="#heap-based-detection" class="h3">Heap-based detection</a>
+<a href="#call-stack-during-sleep" class="h3">Call stack during sleep</a>
+<a href="#evolution-of-sleep-obfuscation" class="h2">Evolution of Sleep Obfuscation</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

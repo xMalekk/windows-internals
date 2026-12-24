@@ -1,4 +1,4 @@
-# 18 — AMSI & ETW Bypasses
+# 18 - AMSI & ETW Bypasses
 
 This chapter consolidates every practical bypass for AMSI and ETW into a single reference. Chapters 09 and 10 covered what these defenses are and how they work; this chapter is focused on defeating them.
 
@@ -31,7 +31,7 @@ void PatchAmsiScanBuffer() {
 **Patch to return S_OK with AMSI_RESULT_CLEAN:**
 ```c
 // Alternative: make it return S_OK (0x0) and set result to AMSI_RESULT_CLEAN
-// This is cleaner — the caller thinks the scan succeeded and content is clean
+// This is cleaner - the caller thinks the scan succeeded and content is clean
 
 void PatchAmsiScanBufferClean() {
     HMODULE hAmsi = LoadLibraryA("amsi.dll");
@@ -139,7 +139,7 @@ LONG CALLBACK AmsiBreakpointHandler(EXCEPTION_POINTERS *ep) {
             // Return S_OK
             ep->ContextRecord->Rax = S_OK;
             
-            // Skip the function — jump to the return address
+            // Skip the function - jump to the return address
             ep->ContextRecord->Rip = *(DWORD64*)ep->ContextRecord->Rsp;
             ep->ContextRecord->Rsp += 8;  // pop return address
             
@@ -151,14 +151,14 @@ LONG CALLBACK AmsiBreakpointHandler(EXCEPTION_POINTERS *ep) {
 ```
 
 **Why this is stealthier:**
-- No bytes modified in `amsi.dll` — integrity checks see clean code
-- Hardware breakpoints are per-thread, stored in debug registers (DR0–DR3)
+- No bytes modified in `amsi.dll` - integrity checks see clean code
+- Hardware breakpoints are per-thread, stored in debug registers (DR0-DR3)
 - The EDR can't detect the bypass by scanning `amsi.dll` for patches
 
 **Detection:**
 - EDR can read debug registers and notice breakpoints on security-relevant functions
-- Some EDRs set their own hardware breakpoints, limiting the 4 available slots (DR0–DR3)
-- The vectored exception handler is registered in a global list — EDR can inspect it
+- Some EDRs set their own hardware breakpoints, limiting the 4 available slots (DR0-DR3)
+- The vectored exception handler is registered in a global list - EDR can inspect it
 
 ### 5. Forcing amsi.dll Unload
 
@@ -189,7 +189,7 @@ Delete the provider's GUID key → AMSI has no provider to forward scans to
 → all scans return clean because no provider objected
 ```
 
-Requires administrator privileges. Very noisy — registry changes are logged.
+Requires administrator privileges. Very noisy - registry changes are logged.
 
 ### 7. AMSI Bypass via CLR Patching (.NET)
 
@@ -255,7 +255,7 @@ Same limitation: only affects user-mode providers in the current process.
 
 ### 3. Hardware Breakpoint ETW Bypass
 
-Same approach as AMSI — hardware breakpoint on `EtwEventWrite`:
+Same approach as AMSI - hardware breakpoint on `EtwEventWrite`:
 
 ```c
 void SetHWBP_ETW() {
@@ -418,14 +418,14 @@ Copy your script or binary to an allowed path and execute from there. The script
 Microsoft-signed binaries that execute arbitrary code:
 
 ```bash
-# MSBuild — executes inline C# from a .csproj file
+# MSBuild - executes inline C# from a .csproj file
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\MSBuild.exe payload.csproj
 
-# InstallUtil — executes a .NET assembly's installer
+# InstallUtil - executes a .NET assembly's installer
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\InstallUtil.exe /logfile= /LogToConsole=false /U payload.exe
 ```
 
-These bypass CLM because they're not PowerShell — they're compiled .NET execution. They bypass AppLocker because they're Microsoft-signed binaries in trusted locations.
+These bypass CLM because they're not PowerShell - they're compiled .NET execution. They bypass AppLocker because they're Microsoft-signed binaries in trusted locations.
 
 ### 5. Switch to Compiled Tools
 
@@ -456,7 +456,7 @@ NOT bypassed (kernel mode):
   ✗ Kernel-mode ETW providers
 ```
 
-For kernel-mode bypass, you need kernel access — see Chapter 08 (BYOVD, kernel exploits).
+For kernel-mode bypass, you need kernel access - see Chapter 08 (BYOVD, kernel exploits).
 
 ## Bypass Decision Matrix
 
@@ -472,14 +472,14 @@ For kernel-mode bypass, you need kernel access — see Chapter 08 (BYOVD, kernel
 
 ## Key Takeaways
 
-1. AMSI and ETW are complementary defenses — bypass both for full user-mode blindness
+1. AMSI and ETW are complementary defenses - bypass both for full user-mode blindness
 2. Memory patching (AmsiScanBuffer, EtwEventWrite) is the simplest approach but detectable via integrity checks
-3. Hardware breakpoint bypasses are stealthier — no memory modification — but limited to 4 breakpoints (shared with AMSI)
+3. Hardware breakpoint bypasses are stealthier - no memory modification - but limited to 4 breakpoints (shared with AMSI)
 4. All user-mode bypasses have a hard limit: kernel-mode ETW and callbacks remain fully operational
-5. CLM is a PowerShell-specific defense — bypass via compiled tools, custom runspaces, or trusted binary abuse
-6. Bypass ETW before AMSI — ETW might log the AMSI bypass itself
+5. CLM is a PowerShell-specific defense - bypass via compiled tools, custom runspaces, or trusted binary abuse
+6. Bypass ETW before AMSI - ETW might log the AMSI bypass itself
 7. In practice, switching from PowerShell to compiled C# tools eliminates the need for most of these bypasses
 
 ---
 
-[← Previous: 17 — Sleep Obfuscation](17-sleep-obfuscation.md) | [Next: 19 — C2 Frameworks & Infrastructure →](19-c2-frameworks.md)
+[← Previous: 17 - Sleep Obfuscation](17-sleep-obfuscation.md) | [Next: 19 - C2 Frameworks & Infrastructure →](19-c2-frameworks.md)

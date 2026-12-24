@@ -1,58 +1,26 @@
-# 02 — Processes, Threads & Memory
+# 02 - Processes, Threads & Memory
 
 ## What Is a Process?
 
-A process is a container. It doesn't execute code — it provides the environment for threads to run in. A process owns:
+A process is a container. It doesn't execute code - it provides the environment for threads to run in. A process owns:
 
 - A **virtual address space** (its own private memory map)
 - An **executable image** (the EXE loaded into memory)
 - A **handle table** (open files, registry keys, mutexes, other processes)
-- A **security token** (identity — who the process runs as)
+- A **security token** (identity - who the process runs as)
 - At least one **thread** (the thing that actually executes code)
 
-```
-Process (notepad.exe):
-┌──────────────────────────────────┐
-│ Virtual Address Space            │
-│   ├── notepad.exe image          │
-│   ├── ntdll.dll                  │
-│   ├── kernel32.dll               │
-│   ├── Heap                       │
-│   └── Stack (per thread)         │
-├──────────────────────────────────┤
-│ Handle Table                     │
-│   ├── Handle 0x04 → File         │
-│   ├── Handle 0x08 → RegKey       │
-│   └── Handle 0x0C → Mutex        │
-├──────────────────────────────────┤
-│ Token: DESKTOP\User              │
-├──────────────────────────────────┤
-│ Threads:                         │
-│   ├── Thread 1 (main)            │
-│   └── Thread 2 (background)     │
-└──────────────────────────────────┘
-```
+<div class="diagram"><div class="diagram-cap">Anatomy of a process</div><ul class="tree"><li><span class="t">Process (notepad.exe)</span><ul><li><span class="t">Virtual Address Space</span><ul><li><span class="t">notepad.exe image</span></li><li><span class="t">ntdll.dll</span></li><li><span class="t">kernel32.dll</span></li><li><span class="t">Heap</span></li><li><span class="t">Stack</span> <span class="d">one per thread</span></li></ul></li><li><span class="t">Handle Table</span><ul><li><span class="t">0x04</span> <span class="d">&rarr; File</span></li><li><span class="t">0x08</span> <span class="d">&rarr; RegKey</span></li><li><span class="t">0x0C</span> <span class="d">&rarr; Mutex</span></li></ul></li><li><span class="t">Token</span> <span class="d">DESKTOP\User</span></li><li><span class="t">Threads</span><ul><li><span class="t">Thread 1</span> <span class="d">main</span></li><li><span class="t">Thread 2</span> <span class="d">background</span></li></ul></li></ul></li></ul></div>
 
-## Kernel Representation — EPROCESS
+## Kernel Representation - EPROCESS
 
 In kernel memory, each process is represented by an `EPROCESS` structure. This contains everything the kernel needs to manage the process:
 
-```
-EPROCESS:
-  ├── Pcb (KPROCESS)           — scheduling info, page directory
-  ├── UniqueProcessId          — PID
-  ├── ActiveProcessLinks       — doubly-linked list connecting all processes
-  ├── Token                    — security token (who you are)
-  ├── ImageFileName            — process name
-  ├── Peb                      — pointer to Process Environment Block
-  ├── ObjectTable              — handle table
-  ├── VadRoot                  — Virtual Address Descriptor tree (memory map)
-  └── ...
-```
+<div class="diagram"><div class="diagram-cap">EPROCESS - the kernel's view of a process</div><table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><code>Pcb</code></td><td>KPROCESS: scheduling info, page directory</td></tr><tr><td><code>UniqueProcessId</code></td><td>the PID</td></tr><tr><td><code>ActiveProcessLinks</code></td><td>doubly-linked list joining all processes</td></tr><tr><td><code>Token</code></td><td>security token - who the process is</td></tr><tr><td><code>ImageFileName</code></td><td>process name</td></tr><tr><td><code>Peb</code></td><td>pointer to the Process Environment Block</td></tr><tr><td><code>ObjectTable</code></td><td>the handle table</td></tr><tr><td><code>VadRoot</code></td><td>Virtual Address Descriptor tree - the memory map</td></tr></tbody></table></div>
 
 Some rootkits hide processes by unlinking them from `ActiveProcessLinks`. The process still runs (the scheduler uses a different list) but tools that walk the process list (Task Manager, `ps`) won't see it. This is called **DKOM (Direct Kernel Object Manipulation)**.
 
-## The PEB — Process Environment Block
+## The PEB - Process Environment Block
 
 The PEB lives in user-mode memory (readable by the process itself). It contains critical info that both the OS and the application use:
 
@@ -84,7 +52,7 @@ mov rax, [rax + 0x18] ; PEB->Ldr
 
 ### Why Attackers Care About the PEB
 
-1. **Finding DLL base addresses** — the PEB's `Ldr` field contains a linked list of all loaded DLLs. Shellcode uses this to find `kernel32.dll` and `ntdll.dll` without calling any API:
+1. **Finding DLL base addresses** - the PEB's `Ldr` field contains a linked list of all loaded DLLs. Shellcode uses this to find `kernel32.dll` and `ntdll.dll` without calling any API:
 
 ```asm
 ; Walk PEB->Ldr->InLoadOrderModuleList to find kernel32.dll
@@ -97,11 +65,11 @@ mov rax, [rax]               ; Third entry = kernel32.dll
 mov rax, [rax + 0x30]        ; DllBase = kernel32 base address
 ```
 
-2. **Anti-debug detection** — `PEB->BeingDebugged` is set to 1 when a debugger is attached. Malware checks this to avoid analysis.
+2. **Anti-debug detection** - `PEB->BeingDebugged` is set to 1 when a debugger is attached. Malware checks this to avoid analysis.
 
-3. **Process parameters** — command line, environment variables, current directory are all in the PEB. Useful for environment-aware payloads.
+3. **Process parameters** - command line, environment variables, current directory are all in the PEB. Useful for environment-aware payloads.
 
-## PEB_LDR_DATA — The Loaded Module List
+## PEB_LDR_DATA - The Loaded Module List
 
 This structure contains three doubly-linked lists of loaded modules (DLLs):
 
@@ -144,7 +112,7 @@ A thread is the unit of execution. It has:
 
 The kernel representation is `ETHREAD`, containing a `KTHREAD` substructure with scheduling info.
 
-### The TEB — Thread Environment Block
+### The TEB - Thread Environment Block
 
 Each thread has a TEB in user-mode memory. It contains:
 
@@ -207,26 +175,13 @@ When opening a process handle, you specify what you want to do with it:
 | PROCESS_QUERY_INFORMATION | 0x0400 | OpenProcessToken |
 | PROCESS_ALL_ACCESS | 0x1FFFFF | Everything |
 
-EDRs monitor `OpenProcess` calls with suspicious access rights — `PROCESS_ALL_ACCESS` or `PROCESS_VM_WRITE | PROCESS_CREATE_THREAD` on sensitive processes (lsass.exe) triggers immediate alerting.
+EDRs monitor `OpenProcess` calls with suspicious access rights - `PROCESS_ALL_ACCESS` or `PROCESS_VM_WRITE | PROCESS_CREATE_THREAD` on sensitive processes (lsass.exe) triggers immediate alerting.
 
 ## Security Tokens
 
 Every process has a security token that defines its identity and privileges:
 
-```
-Token for process running as DOMAIN\admin:
-  ├── User SID: S-1-5-21-...-1001 (DOMAIN\admin)
-  ├── Group SIDs:
-  │     S-1-5-32-544 (BUILTIN\Administrators)
-  │     S-1-5-21-...-512 (Domain Admins)
-  │     S-1-5-18 (SYSTEM — if elevated)
-  ├── Privileges:
-  │     SeDebugPrivilege (enabled)     ← can open any process
-  │     SeImpersonatePrivilege         ← can impersonate tokens
-  │     SeBackupPrivilege              ← can read any file
-  │     SeAssignPrimaryTokenPrivilege  ← can replace process token
-  └── Integrity Level: High
-```
+<div class="diagram"><div class="diagram-cap">A process token (running as DOMAIN\admin)</div><ul class="tree"><li><span class="t">User SID</span> <span class="d">S-1-5-21-…-1001 (DOMAIN\admin)</span></li><li><span class="t">Group SIDs</span><ul><li><span class="t">S-1-5-32-544</span> <span class="d">BUILTIN\Administrators</span></li><li><span class="t">S-1-5-21-…-512</span> <span class="d">Domain Admins</span></li><li><span class="t">S-1-5-18</span> <span class="d">SYSTEM, if elevated</span></li></ul></li><li><span class="t">Privileges</span><ul><li><span class="t hl">SeDebugPrivilege</span> <span class="d">can open any process</span></li><li><span class="t hl">SeImpersonatePrivilege</span> <span class="d">can impersonate tokens</span></li><li><span class="t">SeBackupPrivilege</span> <span class="d">can read any file</span></li><li><span class="t">SeAssignPrimaryTokenPrivilege</span> <span class="d">can replace a process token</span></li></ul></li><li><span class="t">Integrity Level</span> <span class="d">High</span></li></ul></div>
 
 ### Privilege Escalation via Tokens
 
@@ -237,11 +192,11 @@ If you have `SeImpersonatePrivilege` (common for service accounts, IIS, SQL Serv
 Windows has integrity levels that add another access control layer:
 
 ```
-System    — kernel, core services
-High      — elevated admin processes
-Medium    — standard user processes (default)
-Low       — sandboxed processes (browser tabs, etc.)
-Untrusted — most restricted
+System    - kernel, core services
+High      - elevated admin processes
+Medium    - standard user processes (default)
+Low       - sandboxed processes (browser tabs, etc.)
+Untrusted - most restricted
 ```
 
 A lower integrity process can't write to objects owned by higher integrity, even if it's the same user. UAC works by giving non-elevated processes Medium integrity and elevated ones High integrity.
@@ -260,23 +215,16 @@ Memory is managed in pages (4 KB each on x86-64, or 2 MB large pages). Each page
 | PAGE_READWRITE | 0x04 | Read + Write |
 | PAGE_EXECUTE | 0x10 | Execute only |
 | PAGE_EXECUTE_READ | 0x20 | Execute + Read |
-| PAGE_EXECUTE_READWRITE | 0x40 | Read + Write + Execute (RWX) — huge red flag |
+| PAGE_EXECUTE_READWRITE | 0x40 | Read + Write + Execute (RWX) - huge red flag |
 | PAGE_NOACCESS | 0x01 | No access at all |
 
 **RWX memory (0x40)** is the biggest red flag for EDRs. Legitimate programs almost never need memory that is simultaneously writable and executable. Shellcode loaders that allocate RWX memory are immediately suspicious.
 
-### VADs — Virtual Address Descriptors
+### VADs - Virtual Address Descriptors
 
 The kernel tracks a process's virtual memory layout using a balanced tree of VADs:
 
-```
-VAD Tree for process:
-  ├── 0x7FF6F0000000 - 0x7FF6F0050000  Image (notepad.exe)
-  ├── 0x7FFB10000000 - 0x7FFB101F0000  Image (ntdll.dll)
-  ├── 0x000001C00000 - 0x000001C10000  Private (heap)
-  ├── 0x000000B00000 - 0x000000B80000  Private (stack)
-  └── 0x00001A000000 - 0x00001A010000  Private (RWX) ← suspicious!
-```
+<div class="diagram"><div class="diagram-cap">VAD tree - a process's memory map</div><table><thead><tr><th>Address range</th><th>Region</th></tr></thead><tbody><tr><td><code>0x7FF6F0000000 - …0050000</code></td><td>Image (notepad.exe)</td></tr><tr><td><code>0x7FFB10000000 - …01F0000</code></td><td>Image (ntdll.dll)</td></tr><tr><td><code>0x000001C00000 - …C10000</code></td><td>Private (heap)</td></tr><tr><td><code>0x000000B00000 - …B80000</code></td><td>Private (stack)</td></tr><tr><td><code>0x00001A000000 - …010000</code></td><td><strong class="hl">Private (RWX) &larr; suspicious</strong></td></tr></tbody></table></div>
 
 Each VAD records:
 - Address range
@@ -286,7 +234,7 @@ Each VAD records:
 
 EDR uses this to detect:
 - RWX allocations
-- Private executable memory (shellcode — not backed by any DLL)
+- Private executable memory (shellcode - not backed by any DLL)
 - Memory regions not associated with any known module (unbacked memory)
 
 ### Committed vs Reserved Memory
@@ -320,45 +268,17 @@ HANDLE hPrivate = HeapCreate(0, 0x10000, 0);
 void *ptr2 = HeapAlloc(hPrivate, 0, 256);
 ```
 
-Heap exploitation is a core topic in exploit development — use-after-free, heap overflow, and heap spray techniques all target the heap allocator's internal data structures.
+Heap exploitation is a core topic in exploit development - use-after-free, heap overflow, and heap spray techniques all target the heap allocator's internal data structures.
 
 ## The Stack
 
 Each thread has its own stack, growing downward in memory:
 
-```
-High addresses
-┌───────────────────┐
-│ Function A locals │ ← called first
-│ Return address    │
-├───────────────────┤
-│ Function B locals │ ← called by A
-│ Return address    │
-├───────────────────┤
-│ Function C locals │ ← called by B
-│ Return address    │ ← RSP points here
-├───────────────────┤
-│                   │
-│   (free space)    │
-│                   │
-└───────────────────┘
-Low addresses
-```
+<div class="diagram"><div class="diagram-cap">Call stack - frames grow downward</div><div class="stack-cap">High addresses</div><div class="stack mem"><div class="layer"><span class="lt">Function A locals</span><span class="ls">called first</span></div><div class="layer"><span class="lt">Return address</span></div><div class="layer"><span class="lt">Function B locals</span><span class="ls">called by A</span></div><div class="layer"><span class="lt">Return address</span></div><div class="layer accent"><span class="lt">Function C locals</span><span class="ls">called by B</span></div><div class="layer accent"><span class="lt">Return address</span><span class="ls">RSP points here</span></div><div class="layer"><span class="lt">(free space)</span><span class="ls">stack grows into here</span></div></div><div class="stack-cap bot">Low addresses</div></div>
 
 ### Stack Frame Layout (x64)
 
-```
-High addresses
-┌──────────────────────┐
-│ Parameter 5+         │ (extra args beyond 4, if any)
-│ Shadow space (32 B)  │ (reserved for first 4 register args)
-│ Return address       │ ← pushed by CALL instruction
-│ Saved RBP (optional) │ ← if frame pointer is used
-│ Local variables      │
-│ Saved registers      │
-└──────────────────────┘ ← RSP
-Low addresses
-```
+<div class="diagram"><div class="diagram-cap">x64 stack frame layout</div><div class="stack-cap">High addresses</div><div class="stack mem"><div class="layer"><span class="lt">Parameter 5+</span><span class="ls">extra args beyond 4, if any</span></div><div class="layer"><span class="lt">Shadow space (32 B)</span><span class="ls">reserved for first 4 register args</span></div><div class="layer"><span class="lt">Return address</span><span class="ls">pushed by CALL</span></div><div class="layer"><span class="lt">Saved RBP</span><span class="ls">if a frame pointer is used</span></div><div class="layer"><span class="lt">Local variables</span></div><div class="layer"><span class="lt">Saved registers</span></div></div><div class="stack-cap bot">Low addresses &larr; RSP</div></div>
 
 The **return address** on the stack is what gets overwritten in a stack buffer overflow. It's also what EDR examines when doing call stack analysis (walking the stack to check each return address).
 
@@ -366,13 +286,7 @@ The **return address** on the stack is what gets overwritten in a stack buffer o
 
 The compiler inserts a random "canary" value between local variables and the return address:
 
-```
-┌──────────────────────┐
-│ Return address       │
-│ GS Cookie (canary)   │ ← random value, checked before return
-│ Local buffer[256]    │ ← overflow this
-└──────────────────────┘
-```
+<div class="diagram"><div class="diagram-cap">Stack canary (GS cookie) guards the return address</div><div class="stack-cap">High addresses</div><div class="stack mem"><div class="layer"><span class="lt">Return address</span></div><div class="layer accent"><span class="lt">GS cookie (canary)</span><span class="ls">random, checked before return</span></div><div class="layer"><span class="lt">Local buffer[256]</span><span class="ls">overflow this</span></div></div><div class="stack-cap bot">Low addresses</div></div>
 
 Before the function returns, it checks if the canary was overwritten. If so, the program crashes instead of executing the corrupted return address. This is a mitigation against stack buffer overflows (covered in exploit dev, Chapter 22).
 
@@ -383,12 +297,12 @@ Before the function returns, it checks if the canary was overwritten. If so, the
 1. A process is a container (address space, handles, token); threads do the actual execution
 2. The PEB is accessible from user mode and contains critical info (loaded modules, debug flag)
 3. Shellcode walks the PEB's module list to find DLL base addresses without calling APIs
-4. Handles are how user-mode code references kernel objects — access rights determine what you can do
-5. Security tokens define identity and privileges — `SeImpersonatePrivilege` is a common privesc vector
-6. Virtual memory uses page-level protection — RWX pages are the biggest red flag
+4. Handles are how user-mode code references kernel objects - access rights determine what you can do
+5. Security tokens define identity and privileges - `SeImpersonatePrivilege` is a common privesc vector
+6. Virtual memory uses page-level protection - RWX pages are the biggest red flag
 7. VADs let EDR see the full memory map and detect unbacked executable memory
-8. The stack stores return addresses — the foundation of stack-based exploitation and call stack analysis
+8. The stack stores return addresses - the foundation of stack-based exploitation and call stack analysis
 
 ---
 
-[← Previous: 01 — Windows Architecture](01-windows-architecture.md) | [Next: 03 — The PE Format →](03-pe-format.md)
+[← Previous: 01 - Windows Architecture](01-windows-architecture.md) | [Next: 03 - The PE Format →](03-pe-format.md)

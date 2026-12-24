@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DLLs & The Loader · Malek Abbes</title>
+<meta name="description" content="How DLLs load, search order, the IAT, PEB_LDR_DATA, DLL hijacking.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress"></div>
+<header class="topbar">
+  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
+  <nav class="topnav">
+    <a href="index.html">Contents</a>
+    <a href="glossary.html">Glossary</a>
+    <a href="resources.html">Resources</a>
+    <a href="https://xmalekk.github.io/">Portfolio</a>
+    <a href="https://github.com/xMalekk/windows-internals">Source</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html" class="active"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
+<main id="main" class="chapter">
+  <nav class="lessonbar"><a href="03-pe-format.html">&#8592; The PE Format</a><a href="05-windows-apis-and-syscalls.html">Windows APIs &amp; The Syscall Path &#8594;</a></nav>
+  <span class="kicker">Part I · FOUNDATIONS · Chapter 04 &middot; 8 min read</span>
+  <h1>DLLs &amp; The Loader</h1>
+  <article class="prose">
+<h2 id="what-is-a-dll">What Is a DLL?</h2>
+<p>A DLL (Dynamic Link Library) is a PE file that can't run on its own - it needs a host process to load it. It shares code and data across multiple processes. Instead of every program including its own file-handling code, they all use <code>kernel32.dll</code>.</p>
+<div class="diagram"><div class="diagram-cap">One DLL, many processes</div><div class="flow"><div class="node">notepad.exe<br>chrome.exe<br>explorer.exe</div><span class="arr">&#8594;</span><div class="node hl">kernel32.dll<span class="ns">file I/O, memory, processes</span></div></div><div class="flow"><div class="node">chrome.exe<br>firefox.exe<br>outlook.exe</div><span class="arr">&#8594;</span><div class="node hl">ws2_32.dll<span class="ns">networking</span></div></div></div>
+
+<h3 id="dll-vs-exe">DLL vs EXE</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>EXE</th>
+<th>DLL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Entry point</td>
+<td><code>main()</code> / <code>WinMain()</code></td>
+<td><code>DllMain()</code></td>
+</tr>
+<tr>
+<td>Can run standalone</td>
+<td>Yes</td>
+<td>No - needs a host process</td>
+</tr>
+<tr>
+<td>PE Characteristics flag</td>
+<td><code>IMAGE_FILE_EXECUTABLE_IMAGE</code></td>
+<td><code>IMAGE_FILE_DLL</code></td>
+</tr>
+<tr>
+<td>Loaded by</td>
+<td>OS</td>
+<td>Host process (at load time or runtime)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dllmain">DllMain</h3>
+<p>Every DLL can have a <code>DllMain</code> function that's called when the DLL is loaded or unloaded:</p>
+<div class="highlight"><pre><span></span><code><span class="n">BOOL</span><span class="w"> </span><span class="n">WINAPI</span><span class="w"> </span><span class="n">DllMain</span><span class="p">(</span><span class="n">HINSTANCE</span><span class="w"> </span><span class="n">hinstDLL</span><span class="p">,</span><span class="w"> </span><span class="n">DWORD</span><span class="w"> </span><span class="n">fdwReason</span><span class="p">,</span><span class="w"> </span><span class="n">LPVOID</span><span class="w"> </span><span class="n">lpReserved</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">switch</span><span class="w"> </span><span class="p">(</span><span class="n">fdwReason</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="k">case</span><span class="w"> </span><span class="no">DLL_PROCESS_ATTACH</span><span class="p">:</span>
+<span class="w">            </span><span class="c1">// DLL is being loaded into a process</span>
+<span class="w">            </span><span class="c1">// Malware: execute payload here</span>
+<span class="w">            </span><span class="k">break</span><span class="p">;</span>
+<span class="w">        </span><span class="k">case</span><span class="w"> </span><span class="no">DLL_PROCESS_DETACH</span><span class="p">:</span>
+<span class="w">            </span><span class="c1">// DLL is being unloaded</span>
+<span class="w">            </span><span class="k">break</span><span class="p">;</span>
+<span class="w">        </span><span class="k">case</span><span class="w"> </span><span class="no">DLL_THREAD_ATTACH</span><span class="p">:</span>
+<span class="w">            </span><span class="c1">// A new thread is being created</span>
+<span class="w">            </span><span class="k">break</span><span class="p">;</span>
+<span class="w">        </span><span class="k">case</span><span class="w"> </span><span class="no">DLL_THREAD_DETACH</span><span class="p">:</span>
+<span class="w">            </span><span class="c1">// A thread is exiting</span>
+<span class="w">            </span><span class="k">break</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">TRUE</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>DLL_PROCESS_ATTACH</code> is the most important - it runs when the DLL is first loaded. Malicious DLLs put their payload here, so it executes as soon as the DLL is loaded, regardless of which function the host program intended to call.</p>
+<h2 id="how-windows-loads-dlls">How Windows Loads DLLs</h2>
+<h3 id="implicit-loading-load-time">Implicit Loading (Load-Time)</h3>
+<p>The EXE's import table lists DLLs it needs. The Windows loader maps them into the process before execution starts:</p>
+<div class="highlight"><pre><span></span><code>1. OS creates the process
+2. Loader reads EXE's import table
+3. For each imported DLL:
+   a. Find the DLL file
+   b. Map it into the process's address space
+   c. Process the DLL's own imports (recursive)
+   d. Call DllMain(DLL_PROCESS_ATTACH)
+   e. Resolve imported function addresses (fill IAT)
+4. Start executing the EXE
+</code></pre></div>
+
+<h3 id="explicit-loading-run-time">Explicit Loading (Run-Time)</h3>
+<p>Programs can load DLLs dynamically at any time:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Load a DLL</span>
+<span class="n">HMODULE</span><span class="w"> </span><span class="n">hMod</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">LoadLibrary</span><span class="p">(</span><span class="s">"ws2_32.dll"</span><span class="p">);</span>
+
+<span class="c1">// Get a function address from it</span>
+<span class="n">FARPROC</span><span class="w"> </span><span class="n">pConnect</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GetProcAddress</span><span class="p">(</span><span class="n">hMod</span><span class="p">,</span><span class="w"> </span><span class="s">"connect"</span><span class="p">);</span>
+
+<span class="c1">// Call the function</span>
+<span class="p">((</span><span class="kt">int</span><span class="p">(</span><span class="o">*</span><span class="p">)(</span><span class="n">SOCKET</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">sockaddr</span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="p">))</span><span class="n">pConnect</span><span class="p">)(</span><span class="n">sock</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">addr</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">addr</span><span class="p">));</span>
+
+<span class="c1">// Unload when done</span>
+<span class="n">FreeLibrary</span><span class="p">(</span><span class="n">hMod</span><span class="p">);</span>
+</code></pre></div>
+
+<p>This is how shellcode works - it finds <code>LoadLibrary</code> and <code>GetProcAddress</code> in kernel32.dll, then uses them to load any other DLL and resolve any function.</p>
+<h2 id="dll-search-order">DLL Search Order</h2>
+<p>When <code>LoadLibrary("example.dll")</code> is called with just a filename (no full path), Windows searches for it in this order:</p>
+<div class="highlight"><pre><span></span><code>1. Known DLLs registry key (HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs)
+2. The directory of the application (where the EXE is)
+3. The System directory (C:\Windows\System32)
+4. The 16-bit System directory (C:\Windows\System)
+5. The Windows directory (C:\Windows)
+6. The current working directory
+7. Directories listed in the PATH environment variable
+</code></pre></div>
+
+<p><strong>Safe DLL Search Mode</strong> (enabled by default since XP SP2) moves the current directory lower in the search order. But the application directory always comes before System32.</p>
+<h3 id="dll-hijacking">DLL Hijacking</h3>
+<p>If you can place a malicious DLL in a directory that's searched <strong>before</strong> the legitimate one, the application loads yours instead:</p>
+<div class="highlight"><pre><span></span><code>Legitimate scenario:
+  C:\Program Files\App\app.exe  →  loads helper.dll
+  helper.dll found in C:\Windows\System32\helper.dll  ✓
+
+DLL hijack:
+  C:\Program Files\App\app.exe  →  loads helper.dll
+  C:\Program Files\App\helper.dll  ← YOUR malicious DLL (found first!)
+  C:\Windows\System32\helper.dll   ← never reached
+</code></pre></div>
+
+<p><strong>DLL hijacking is powerful because:</strong></p>
+<ul>
+<li>The application is legitimate and signed - AV trusts it</li>
+<li>Your DLL runs in the context of that trusted application</li>
+<li>If the app runs as SYSTEM or admin, your DLL does too</li>
+<li>The load looks completely normal to EDR</li>
+</ul>
+<h3 id="finding-hijackable-dlls">Finding Hijackable DLLs</h3>
+<p>Tools like <strong>Process Monitor (ProcMon)</strong> from Sysinternals can show DLL loads:</p>
+<div class="highlight"><pre><span></span><code>Filter: Operation = "CreateFile", Result = "NAME NOT FOUND", Path ends with ".dll"
+
+This shows every DLL a process tried to load but couldn't find.
+If you can place a DLL at that path, you win.
+</code></pre></div>
+
+<h3 id="dll-proxying-side-loading">DLL Proxying / Side-Loading</h3>
+<p>Instead of completely replacing the legitimate DLL (which might crash the application), your malicious DLL forwards all the original exports to the real DLL:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// malicious_helper.dll</span>
+<span class="c1">// Forwards all exports to the real DLL</span>
+<span class="cp">#pragma comment(linker, "/export:OriginalFunction1=C:\\Windows\\System32\\real_helper.OriginalFunction1")</span>
+<span class="cp">#pragma comment(linker, "/export:OriginalFunction2=C:\\Windows\\System32\\real_helper.OriginalFunction2")</span>
+<span class="c1">// ... forward all exports</span>
+
+<span class="n">BOOL</span><span class="w"> </span><span class="n">WINAPI</span><span class="w"> </span><span class="n">DllMain</span><span class="p">(</span><span class="n">HINSTANCE</span><span class="w"> </span><span class="n">hinstDLL</span><span class="p">,</span><span class="w"> </span><span class="n">DWORD</span><span class="w"> </span><span class="n">fdwReason</span><span class="p">,</span><span class="w"> </span><span class="n">LPVOID</span><span class="w"> </span><span class="n">lpReserved</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">fdwReason</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">DLL_PROCESS_ATTACH</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// Your payload here - runs when loaded</span>
+<span class="w">        </span><span class="n">CreateThread</span><span class="p">(</span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">PayloadThread</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">TRUE</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>The application works normally (exports are forwarded), but your payload runs in the background. This is called <strong>DLL side-loading</strong> and is used extensively by APTs.</p>
+<h2 id="the-windows-loader-internals">The Windows Loader Internals</h2>
+<h3 id="how-the-loader-maps-a-dll">How the Loader Maps a DLL</h3>
+<div class="highlight"><pre><span></span><code>1. NtCreateFile() - open the DLL file
+2. NtCreateSection() - create a section object (file mapping)
+3. NtMapViewOfSection() - map the section into the process's address space
+4. Process relocations - fix up addresses if loaded at non-preferred base
+5. Resolve imports - recursively load dependencies
+6. Initialize TLS - set up Thread Local Storage
+7. Call TLS callbacks
+8. Call DllMain(DLL_PROCESS_ATTACH)
+9. Update PEB_LDR_DATA - add entry to the loaded module list
+</code></pre></div>
+
+<h3 id="reflective-dll-loading">Reflective DLL Loading</h3>
+<p>Normal DLL loading leaves traces:</p>
+<ul>
+<li>Entry in the PEB loaded module list</li>
+<li>File on disk</li>
+<li>Section object</li>
+<li>Image load ETW event</li>
+<li>Kernel callback (<code>PsSetLoadImageNotifyRoutine</code>)</li>
+</ul>
+<p><strong>Reflective loading</strong> bypasses the Windows loader entirely. The DLL contains its own loader code that:</p>
+<div class="highlight"><pre><span></span><code>1. Parse its own PE headers
+2. Allocate memory (VirtualAlloc, not NtMapViewOfSection)
+3. Copy sections to the right offsets
+4. Process relocations manually
+5. Resolve imports manually (walk PEB to find dependencies)
+6. Call DllMain
+</code></pre></div>
+
+<p>No <code>LoadLibrary</code> call, no section object, no entry in the PEB module list, no image load event. The DLL appears as anonymous private memory, not as a loaded module.</p>
+<p><strong>Detection:</strong> EDR scans for executable memory that's not backed by a file on disk. The memory has code in it but doesn't correspond to any loaded module - suspicious.</p>
+<h3 id="manual-mapping">Manual Mapping</h3>
+<p>Similar to reflective loading but done by an injector rather than the DLL itself:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Injector reads the DLL file</span>
+<span class="n">BYTE</span><span class="w"> </span><span class="o">*</span><span class="n">dll_bytes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ReadFile</span><span class="p">(</span><span class="s">"payload.dll"</span><span class="p">);</span>
+
+<span class="c1">// Allocate memory in the target process</span>
+<span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">remote_mem</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">VirtualAllocEx</span><span class="p">(</span><span class="n">hTarget</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">image_size</span><span class="p">,</span><span class="w"> </span><span class="n">MEM_COMMIT</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">);</span>
+
+<span class="c1">// Copy PE headers and sections</span>
+<span class="n">WriteProcessMemory</span><span class="p">(</span><span class="n">hTarget</span><span class="p">,</span><span class="w"> </span><span class="n">remote_mem</span><span class="p">,</span><span class="w"> </span><span class="n">dll_bytes</span><span class="p">,</span><span class="w"> </span><span class="n">headers_size</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="n">each</span><span class="w"> </span><span class="n">section</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">WriteProcessMemory</span><span class="p">(</span><span class="n">hTarget</span><span class="p">,</span><span class="w"> </span><span class="n">remote_mem</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">section_rva</span><span class="p">,</span><span class="w"> </span><span class="n">section_data</span><span class="p">,</span><span class="w"> </span><span class="n">section_size</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="c1">// Inject a stub that processes relocations and imports, then calls DllMain</span>
+<span class="c1">// ... (complex - needs to be PIC and run in the target's context)</span>
+</code></pre></div>
+
+<h2 id="knowndlls">KnownDLLs</h2>
+<p>Windows caches commonly used DLLs in the <code>\KnownDlls</code> object directory. When a program loads a Known DLL, the loader uses the cached section object instead of opening the file from disk.</p>
+<div class="highlight"><pre><span></span><code>Known DLLs (HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs):
+  kernel32.dll
+  ntdll.dll
+  user32.dll
+  advapi32.dll
+  ws2_32.dll
+  ...
+</code></pre></div>
+
+<p><strong>Implications:</strong></p>
+<ul>
+<li>You can't DLL-hijack a Known DLL (the loader uses the cached version, ignoring the search path)</li>
+<li>Unhooking techniques use <code>\KnownDlls\ntdll.dll</code> as a source of clean bytes (avoids file I/O)</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="c1">// Open the clean ntdll from KnownDlls</span>
+<span class="n">HANDLE</span><span class="w"> </span><span class="n">hSection</span><span class="p">;</span>
+<span class="n">UNICODE_STRING</span><span class="w"> </span><span class="n">name</span><span class="p">;</span>
+<span class="n">RtlInitUnicodeString</span><span class="p">(</span><span class="o">&amp;</span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="sa">L</span><span class="s">"</span><span class="se">\\</span><span class="s">KnownDlls</span><span class="se">\\</span><span class="s">ntdll.dll"</span><span class="p">);</span>
+<span class="n">OBJECT_ATTRIBUTES</span><span class="w"> </span><span class="n">oa</span><span class="p">;</span>
+<span class="n">InitializeObjectAttributes</span><span class="p">(</span><span class="o">&amp;</span><span class="n">oa</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">OBJ_CASE_INSENSITIVE</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+<span class="n">NtOpenSection</span><span class="p">(</span><span class="o">&amp;</span><span class="n">hSection</span><span class="p">,</span><span class="w"> </span><span class="n">SECTION_MAP_READ</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">oa</span><span class="p">);</span>
+
+<span class="c1">// Map it - this gives a clean, unhooked copy</span>
+<span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">clean</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">NULL</span><span class="p">;</span>
+<span class="n">SIZE_T</span><span class="w"> </span><span class="n">size</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="n">NtMapViewOfSection</span><span class="p">(</span><span class="n">hSection</span><span class="p">,</span><span class="w"> </span><span class="n">GetCurrentProcess</span><span class="p">(),</span><span class="w"> </span><span class="o">&amp;</span><span class="n">clean</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">size</span><span class="p">,</span><span class="w"> </span><span class="n">ViewUnmap</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READONLY</span><span class="p">);</span>
+</code></pre></div>
+
+<h2 id="dll-injection-techniques">DLL Injection Techniques</h2>
+<h3 id="loadlibrary-injection">LoadLibrary Injection</h3>
+<p>The simplest injection: force a remote process to call <code>LoadLibrary</code> on your DLL:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// 1. Write DLL path into target process</span>
+<span class="kt">char</span><span class="w"> </span><span class="n">dllPath</span><span class="p">[]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"C:</span><span class="se">\\</span><span class="s">evil</span><span class="se">\\</span><span class="s">payload.dll"</span><span class="p">;</span>
+<span class="kt">void</span><span class="w"> </span><span class="o">*</span><span class="n">remote</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">VirtualAllocEx</span><span class="p">(</span><span class="n">hTarget</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">dllPath</span><span class="p">),</span><span class="w"> </span><span class="n">MEM_COMMIT</span><span class="p">,</span><span class="w"> </span><span class="n">PAGE_READWRITE</span><span class="p">);</span>
+<span class="n">WriteProcessMemory</span><span class="p">(</span><span class="n">hTarget</span><span class="p">,</span><span class="w"> </span><span class="n">remote</span><span class="p">,</span><span class="w"> </span><span class="n">dllPath</span><span class="p">,</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">dllPath</span><span class="p">),</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+
+<span class="c1">// 2. Create remote thread that calls LoadLibrary with the path</span>
+<span class="n">HMODULE</span><span class="w"> </span><span class="n">hKernel32</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GetModuleHandle</span><span class="p">(</span><span class="s">"kernel32.dll"</span><span class="p">);</span>
+<span class="n">FARPROC</span><span class="w"> </span><span class="n">pLoadLib</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GetProcAddress</span><span class="p">(</span><span class="n">hKernel32</span><span class="p">,</span><span class="w"> </span><span class="s">"LoadLibraryA"</span><span class="p">);</span>
+<span class="n">CreateRemoteThread</span><span class="p">(</span><span class="n">hTarget</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="n">LPTHREAD_START_ROUTINE</span><span class="p">)</span><span class="n">pLoadLib</span><span class="p">,</span><span class="w"> </span><span class="n">remote</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="nb">NULL</span><span class="p">);</span>
+</code></pre></div>
+
+<p><strong>Why this works:</strong> <code>LoadLibrary</code> takes one argument (the DLL path), which is the same signature as a thread start routine. <code>CreateRemoteThread</code> calls <code>LoadLibrary("C:\\evil\\payload.dll")</code> in the target process, which loads your DLL and calls its <code>DllMain</code>.</p>
+<p><strong>Detection:</strong> Very noisy - <code>CreateRemoteThread</code> into another process is a classic IOC.</p>
+<h3 id="setwindowshookex">SetWindowsHookEx</h3>
+<p>Install a Windows hook that forces your DLL to be loaded into processes that handle the hooked message type:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">// Your DLL exports the hook procedure</span>
+<span class="n">HMODULE</span><span class="w"> </span><span class="n">hDll</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">LoadLibrary</span><span class="p">(</span><span class="s">"hook.dll"</span><span class="p">);</span>
+<span class="n">HOOKPROC</span><span class="w"> </span><span class="n">hookProc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">HOOKPROC</span><span class="p">)</span><span class="n">GetProcAddress</span><span class="p">(</span><span class="n">hDll</span><span class="p">,</span><span class="w"> </span><span class="s">"HookProc"</span><span class="p">);</span>
+
+<span class="c1">// Install a keyboard hook - DLL gets loaded into every process that receives keyboard input</span>
+<span class="n">SetWindowsHookEx</span><span class="p">(</span><span class="n">WH_KEYBOARD_LL</span><span class="p">,</span><span class="w"> </span><span class="n">hookProc</span><span class="p">,</span><span class="w"> </span><span class="n">hDll</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+</code></pre></div>
+
+<p>Less suspicious than <code>CreateRemoteThread</code> because <code>SetWindowsHookEx</code> is a legitimate Windows mechanism.</p>
+<h3 id="appinit_dlls">AppInit_DLLs</h3>
+<p>Registry key that lists DLLs to be loaded into every process that uses <code>user32.dll</code>:</p>
+<div class="highlight"><pre><span></span><code>HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows
+  AppInit_DLLs = C:\evil\payload.dll
+  LoadAppInit_DLLs = 1
+</code></pre></div>
+
+<p>This is a persistence mechanism more than an injection technique. Requires admin to set, and it's heavily monitored. Disabled by default with Secure Boot.</p>
+<hr />
+<h2 id="key-takeaways">Key Takeaways</h2>
+<ol>
+<li>DLLs are shared libraries - <code>DllMain(DLL_PROCESS_ATTACH)</code> runs when loaded, making it the payload trigger for malicious DLLs</li>
+<li>The DLL search order creates hijacking opportunities - placing a DLL in the application directory beats System32</li>
+<li>DLL side-loading forwards exports to the real DLL while running a payload - the application works normally</li>
+<li>The Windows loader creates observable artifacts (PEB entries, section objects, ETW events) - reflective loading avoids these</li>
+<li>KnownDLLs are cached and can't be hijacked, but they're a clean source for unhooking</li>
+<li><code>LoadLibrary</code> injection via <code>CreateRemoteThread</code> is the simplest but most detected injection method</li>
+<li>Manual mapping gives the most stealth but requires implementing your own PE loader</li>
+</ol>
+  </article>
+  <nav class="pager"><a class="prev" href="03-pe-format.html"><span class="dir">&#8592; Previous</span><span class="ttl">The PE Format</span></a><a class="next" href="05-windows-apis-and-syscalls.html"><span class="dir">Next &#8594;</span><span class="ttl">Windows APIs &amp; The Syscall Path</span></a></nav>
+</main>
+<aside class="rail-right"><div class="label">On this page</div><nav><a href="#what-is-a-dll" class="h2">What Is a DLL?</a>
+<a href="#dll-vs-exe" class="h3">DLL vs EXE</a>
+<a href="#dllmain" class="h3">DllMain</a>
+<a href="#how-windows-loads-dlls" class="h2">How Windows Loads DLLs</a>
+<a href="#implicit-loading-load-time" class="h3">Implicit Loading (Load-Time)</a>
+<a href="#explicit-loading-run-time" class="h3">Explicit Loading (Run-Time)</a>
+<a href="#dll-search-order" class="h2">DLL Search Order</a>
+<a href="#dll-hijacking" class="h3">DLL Hijacking</a>
+<a href="#finding-hijackable-dlls" class="h3">Finding Hijackable DLLs</a>
+<a href="#dll-proxying-side-loading" class="h3">DLL Proxying / Side-Loading</a>
+<a href="#the-windows-loader-internals" class="h2">The Windows Loader Internals</a>
+<a href="#how-the-loader-maps-a-dll" class="h3">How the Loader Maps a DLL</a>
+<a href="#reflective-dll-loading" class="h3">Reflective DLL Loading</a>
+<a href="#manual-mapping" class="h3">Manual Mapping</a>
+<a href="#knowndlls" class="h2">KnownDLLs</a>
+<a href="#dll-injection-techniques" class="h2">DLL Injection Techniques</a>
+<a href="#loadlibrary-injection" class="h3">LoadLibrary Injection</a>
+<a href="#setwindowshookex" class="h3">SetWindowsHookEx</a>
+<a href="#appinit_dlls" class="h3">AppInit_DLLs</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
+</div>
+<footer class="foot">
+  <span>&copy; 2026 Malek Abbes</span>
+  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</span>
+  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+</footer>
+<script>
+(function(){
+  var bar=document.getElementById('progress');
+  var main=document.getElementById('main');
+  function onScroll(){
+    if(bar){var h=document.documentElement;
+      var sc=h.scrollTop||document.body.scrollTop;
+      var max=(h.scrollHeight-h.clientHeight)||1;
+      bar.style.width=(sc/max*100)+'%';}
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  // scrollspy for right rail + left rail
+  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
+  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
+  if(heads.length){
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(e.isIntersecting){
+          links.forEach(function(l){l.classList.remove('active');});
+          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
+          if(m)m.classList.add('active');
+        }});
+    },{rootMargin:'-10% 0px -75% 0px'});
+    heads.forEach(function(h){obs.observe(h);});
+  }
+})();
+</script>
+</body></html>

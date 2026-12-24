@@ -1,8 +1,8 @@
-# 11 — Shellcode & Loaders
+# 11 - Shellcode & Loaders
 
 ## What Is Shellcode?
 
-Shellcode is raw machine code — no PE headers, no imports, no loader. It's a blob of bytes that can execute at any memory address. The name comes from its original purpose: spawning a shell. Today it can do anything — download a beacon, inject into processes, dump credentials.
+Shellcode is raw machine code - no PE headers, no imports, no loader. It's a blob of bytes that can execute at any memory address. The name comes from its original purpose: spawning a shell. Today it can do anything - download a beacon, inject into processes, dump credentials.
 
 ```
 EXE/DLL:
@@ -18,11 +18,11 @@ Shellcode:
 
 ## Position-Independent Code (PIC)
 
-Shellcode must be **position-independent** — it can't rely on being loaded at a specific address because the attacker doesn't control where it lands in memory.
+Shellcode must be **position-independent** - it can't rely on being loaded at a specific address because the attacker doesn't control where it lands in memory.
 
 **What makes code position-dependent (breaks as shellcode):**
 ```asm
-; Absolute address — only works if loaded at a specific base
+; Absolute address - only works if loaded at a specific base
 mov rax, 0x7FF6F0001234    ; hardcoded address
 call rax
 
@@ -32,7 +32,7 @@ lea rax, [0x7FF6F0005000]  ; hardcoded data address
 
 **What makes code position-independent (works as shellcode):**
 ```asm
-; RIP-relative addressing — works regardless of where the code is loaded
+; RIP-relative addressing - works regardless of where the code is loaded
 lea rax, [rip + 0x20]      ; address relative to current instruction
 call rax
 
@@ -40,18 +40,18 @@ call rax
 call delta                  ; pushes next instruction's address onto stack
 delta:
 pop ebx                    ; ebx = address of this instruction
-; Now ebx is a known reference point — calculate everything relative to it
+; Now ebx is a known reference point - calculate everything relative to it
 ```
 
 On x86-64, RIP-relative addressing is native, so PIC is easier than on x86-32 where the delta offset technique was required.
 
 ### Rules for Writing PIC
 
-1. **No global variables** — use stack or dynamically allocated memory
-2. **No absolute addresses** — use RIP-relative addressing
-3. **No import table** — resolve all APIs at runtime (walk PEB → find DLL → parse exports)
-4. **No string literals in .rdata** — embed strings on the stack or inline
-5. **No relocations** — everything must be self-contained
+1. **No global variables** - use stack or dynamically allocated memory
+2. **No absolute addresses** - use RIP-relative addressing
+3. **No import table** - resolve all APIs at runtime (walk PEB → find DLL → parse exports)
+4. **No string literals in .rdata** - embed strings on the stack or inline
+5. **No relocations** - everything must be self-contained
 
 ## Shellcode Generation
 
@@ -95,7 +95,7 @@ donut -i Seatbelt.exe -o seatbelt.bin -p "-group=all"
 donut -i payload.dll -o payload.bin -m DllMain
 ```
 
-Donut handles all the PIC bootstrapping: it embeds a mini PE loader that resolves imports, processes relocations, and calls the entry point — all from shellcode.
+Donut handles all the PIC bootstrapping: it embeds a mini PE loader that resolves imports, processes relocations, and calls the entry point - all from shellcode.
 
 ### Custom Shellcode
 
@@ -135,18 +135,7 @@ _start:
 
 ### Staged
 
-```
-┌──────────┐     ┌────────────┐     ┌──────────────────┐
-│  Loader  │ ──→ │   Stager   │ ──→ │   Full Beacon    │
-│ (your    │     │  (~4 KB)   │     │  (~300 KB)       │
-│  code)   │     │ Downloads  │     │ Full C2 client   │
-└──────────┘     │ the beacon │     └──────────────────┘
-                 └────────────┘
-                       │
-                       ▼
-                 Network request
-                 to C2 server
-```
+<div class="diagram"><div class="diagram-cap">Staged payload</div><div class="flow"><div class="node">Loader<span class="ns">your code</span></div><span class="arr">&#8594;</span><div class="node">Stager<span class="ns">~4 KB &middot; downloads the beacon from C2</span></div><span class="arr">&#8594;</span><div class="node hl">Full Beacon<span class="ns">~300 KB &middot; full C2 client</span></div></div></div>
 
 **Pros:**
 - Small initial payload (easier to deliver, less to encrypt/obfuscate)
@@ -154,24 +143,17 @@ _start:
 
 **Cons:**
 - Network request during staging (detectable)
-- If C2 is down, staging fails — no beacon
+- If C2 is down, staging fails - no beacon
 - Two-stage process = more opportunities for detection
 
 ### Stageless
 
-```
-┌──────────┐     ┌──────────────────┐
-│  Loader  │ ──→ │   Full Beacon    │
-│ (your    │     │  (~300 KB)       │
-│  code)   │     │ Embedded in      │
-└──────────┘     │ the loader       │
-                 └──────────────────┘
-```
+<div class="diagram"><div class="diagram-cap">Stageless payload</div><div class="flow"><div class="node">Loader<span class="ns">your code</span></div><span class="arr">&#8594;</span><div class="node hl">Full Beacon<span class="ns">~300 KB &middot; embedded in the loader</span></div></div></div>
 
 **Pros:**
 - No staging network request
 - Works even if C2 is temporarily down (beacon retries)
-- One step — less complexity
+- One step - less complexity
 
 **Cons:**
 - Larger payload (more to encrypt, obfuscate, and deliver)
@@ -183,7 +165,7 @@ Raw shellcode contains recognizable byte patterns that AV/EDR match. Encryption 
 
 ### XOR Encryption
 
-Simplest — each byte XORed with a key:
+Simplest - each byte XORed with a key:
 
 ```c
 // Encrypt (done offline, before deployment)
@@ -193,14 +175,14 @@ void xor_encrypt(unsigned char *data, size_t len, unsigned char *key, size_t key
 }
 
 // Decrypt (done at runtime in the loader)
-// Same function — XOR is its own inverse
+// Same function - XOR is its own inverse
 void xor_decrypt(unsigned char *data, size_t len, unsigned char *key, size_t key_len) {
     for (size_t i = 0; i < len; i++)
         data[i] ^= key[i % key_len];
 }
 ```
 
-**Single-byte XOR is trivially broken** — automated tools try all 256 keys. Use a multi-byte key:
+**Single-byte XOR is trivially broken** - automated tools try all 256 keys. Use a multi-byte key:
 
 ```c
 unsigned char key[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xCA, 0xFE };
@@ -209,7 +191,7 @@ xor_encrypt(shellcode, shellcode_len, key, sizeof(key));
 
 ### AES Encryption
 
-Stronger — industry standard, no statistical weaknesses:
+Stronger - industry standard, no statistical weaknesses:
 
 ```c
 #include <windows.h>
@@ -280,11 +262,11 @@ aes_decrypt(encrypted_shellcode, sc_len, key, iv, shellcode, &pt_len);
 ```
 
 Other keying sources:
-- **Username** — only works for a specific user
-- **MAC address** — only works on a specific machine
-- **Process name** — only works when injected into the right process
-- **Time-based** — only works within a time window
-- **File existence** — only works if a specific file exists (checks for target-specific software)
+- **Username** - only works for a specific user
+- **MAC address** - only works on a specific machine
+- **Process name** - only works when injected into the right process
+- **Time-based** - only works within a time window
+- **File existence** - only works if a specific file exists (checks for target-specific software)
 
 ## String Obfuscation
 
@@ -301,7 +283,7 @@ char s[13];
 s[0]='V'; s[1]='i'; s[2]='r'; s[3]='t'; s[4]='u'; s[5]='a';
 s[6]='l'; s[7]='A'; s[8]='l'; s[9]='l'; s[10]='o'; s[11]='c'; s[12]=0;
 
-// Compiler may optimize this back to a string — use volatile or separate statements
+// Compiler may optimize this back to a string - use volatile or separate statements
 ```
 
 ### Compile-Time Encryption
@@ -335,7 +317,7 @@ DWORD djb2(const char *str) {
 // djb2("GetProcAddress")   = 0x7802F749
 // djb2("LoadLibraryA")     = 0x726774C
 
-// At runtime — walk export table, hash each name, compare
+// At runtime - walk export table, hash each name, compare
 FARPROC resolve_by_hash(HMODULE mod, DWORD target_hash) {
     PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)mod;
     PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)((BYTE*)mod + dos->e_lfanew);
@@ -391,7 +373,7 @@ Better: no RWX allocation, encrypted on disk. Still: direct call from unbacked m
 Instead of calling the shellcode directly (which is suspicious), use a Windows API that accepts a callback:
 
 ```c
-// These APIs call a function pointer you provide — your shellcode
+// These APIs call a function pointer you provide - your shellcode
 
 // EnumDesktopsA
 EnumDesktopsA(GetProcessWindowStation(), (DESKTOPENUMPROCA)mem, 0);
@@ -413,7 +395,7 @@ CertEnumSystemStore(CERT_SYSTEM_STORE_CURRENT_USER, NULL, NULL, (PFN_CERT_ENUM_S
 EnumResourceTypesA(GetModuleHandle(NULL), (ENUMRESTYPEPROCA)mem, 0);
 ```
 
-The call stack shows the callback was invoked by a legitimate Windows API — harder to flag than a direct call.
+The call stack shows the callback was invoked by a legitimate Windows API - harder to flag than a direct call.
 
 ### Pattern 4: Fiber Execution
 
@@ -477,15 +459,15 @@ Each layer addresses a specific detection:
 
 ## Key Takeaways
 
-1. Shellcode is raw PIC machine code — no PE structure, resolves dependencies at runtime
+1. Shellcode is raw PIC machine code - no PE structure, resolves dependencies at runtime
 2. PIC requires RIP-relative addressing, no globals, no imports, and runtime API resolution via PEB walking
 3. Staged shellcode downloads the beacon at runtime (small but noisy); stageless embeds it (large but self-contained)
-4. Encryption (XOR/AES/RC4) defeats static signature matching — environmental keying defeats sandbox analysis
-5. API hashing hides function names from static analysis — the hash replaces the string
+4. Encryption (XOR/AES/RC4) defeats static signature matching - environmental keying defeats sandbox analysis
+5. API hashing hides function names from static analysis - the hash replaces the string
 6. Loaders progress from basic (VirtualAlloc + call) to advanced (syscalls + unhooking + callback + sleep obfuscation)
 7. Callback execution through legitimate Windows APIs creates cleaner call stacks than direct function pointer calls
 8. A production loader combines all layers because each one counters a different detection mechanism
 
 ---
 
-[← Previous: 10 — AMSI & Script-Level Defenses](10-amsi.md) | [Next: 12 — Process Injection →](12-process-injection.md)
+[← Previous: 10 - AMSI & Script-Level Defenses](10-amsi.md) | [Next: 12 - Process Injection →](12-process-injection.md)

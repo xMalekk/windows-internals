@@ -1,14 +1,14 @@
-# 15 — Unhooking Techniques
+# 15 - Unhooking Techniques
 
-EDR hooks live inside your process's copy of ntdll.dll. Because ntdll is mapped into your own address space, you have full read/write access to it. Unhooking means replacing the EDR-modified bytes with the original, clean bytes — restoring every hooked function to its unpatched state so API calls go straight to the kernel without passing through the EDR handler.
+EDR hooks live inside your process's copy of ntdll.dll. Because ntdll is mapped into your own address space, you have full read/write access to it. Unhooking means replacing the EDR-modified bytes with the original, clean bytes - restoring every hooked function to its unpatched state so API calls go straight to the kernel without passing through the EDR handler.
 
 ## Why Unhooking Works
 
 When the EDR injects its DLL into your process, it overwrites the first bytes of key ntdll functions with `JMP` instructions pointing to the EDR's analysis code. The original bytes (the `mov r10, rcx; mov eax, SSN` syscall stub) still exist in two places:
 
-1. **On disk** — `C:\Windows\System32\ntdll.dll` is the unmodified file
-2. **In the KnownDlls section** — `\KnownDlls\ntdll.dll` is a cached, clean kernel section object
-3. **In other processes** — a freshly created suspended process hasn't been hooked yet (there's a timing window)
+1. **On disk** - `C:\Windows\System32\ntdll.dll` is the unmodified file
+2. **In the KnownDlls section** - `\KnownDlls\ntdll.dll` is a cached, clean kernel section object
+3. **In other processes** - a freshly created suspended process hasn't been hooked yet (there's a timing window)
 
 The strategy: read clean bytes from one of these sources, overwrite the hooked in-memory copy, and hooks disappear.
 
@@ -51,7 +51,7 @@ BOOL UnhookNtdllFromDisk() {
 
     for (WORD i = 0; i < ntHeaders->FileHeader.NumberOfSections; i++) {
         if (memcmp(section[i].Name, ".text", 5) == 0) {
-            // 6. Found .text — get its location in both copies
+            // 6. Found .text - get its location in both copies
             //    In the CLEAN copy (file mapping): use PointerToRawData (file offset)
             //    In the HOOKED copy (loaded in memory): use VirtualAddress (RVA)
             BYTE *cleanText = cleanNtdll + section[i].PointerToRawData;
@@ -87,7 +87,7 @@ BOOL UnhookNtdllFromDisk() {
 |------|-------------|-----|
 | Open file | `CreateFileA("ntdll.dll")` | Gets a handle to the clean file on disk |
 | Map file | `CreateFileMapping` + `MapViewOfFile` | Maps file contents into memory without going through the loader |
-| Find .text | Parse PE section table | `.text` contains all the code — including the hooked syscall stubs |
+| Find .text | Parse PE section table | `.text` contains all the code - including the hooked syscall stubs |
 | Make writable | `VirtualProtect(PAGE_EXECUTE_READWRITE)` | The .text section is normally read+execute only; we need write access |
 | Copy | `memcpy(hooked, clean, size)` | Every hooked JMP instruction is overwritten with the original syscall stub |
 | Restore | `VirtualProtect(original)` | Put permissions back to avoid leaving RWX pages (detection signal) |
@@ -104,7 +104,7 @@ A critical detail: the clean copy is a raw file mapping, so section data is at `
 
 ## Unhooking from KnownDlls
 
-`\KnownDlls\ntdll.dll` is a section object cached by the kernel. Using it avoids file I/O entirely — no `CreateFile`, no minifilter event.
+`\KnownDlls\ntdll.dll` is a section object cached by the kernel. Using it avoids file I/O entirely - no `CreateFile`, no minifilter event.
 
 ```c
 BOOL UnhookNtdllFromKnownDlls() {
@@ -181,7 +181,7 @@ The KnownDlls section is a **mapped image** (not a raw file), so section data is
 
 | | Disk | KnownDlls |
 |--|------|-----------|
-| File I/O | Yes (`CreateFile`) — minifilter sees it | No file I/O — uses kernel section object |
+| File I/O | Yes (`CreateFile`) - minifilter sees it | No file I/O - uses kernel section object |
 | Detection via minifilter | Easy | Not visible to minifilter |
 | Need to convert file offset → RVA | Yes | No (both are mapped images) |
 
@@ -252,13 +252,13 @@ BOOL UnhookFromSuspendedProcess() {
 
 ### Timing considerations
 
-Modern EDRs hook very early — sometimes before `CREATE_SUSPENDED` returns. If the EDR's kernel driver uses `PsSetCreateProcessNotifyRoutineEx` to inject its DLL via a kernel APC before the first user-mode instruction runs, the suspended process may already be hooked.
+Modern EDRs hook very early - sometimes before `CREATE_SUSPENDED` returns. If the EDR's kernel driver uses `PsSetCreateProcessNotifyRoutineEx` to inject its DLL via a kernel APC before the first user-mode instruction runs, the suspended process may already be hooked.
 
 Testing is required: some EDRs hook at `DLL_PROCESS_ATTACH` of their injected DLL (which runs during process init, potentially after `CREATE_SUSPENDED` returns), while others use kernel-mode APCs that complete before the call returns.
 
 ### Detection
 
-- `CreateProcess` triggers the process creation kernel callback — the EDR sees it
+- `CreateProcess` triggers the process creation kernel callback - the EDR sees it
 - `ReadProcessMemory` on ntdll in another process is suspicious telemetry
 - Creating and immediately terminating a process is an anomalous pattern
 
@@ -271,7 +271,7 @@ void UnhookSingleFunction(const char *funcName, BYTE *cleanNtdll) {
     HMODULE ntdll = GetModuleHandleA("ntdll.dll");
     BYTE *hookedFunc = (BYTE*)GetProcAddress(ntdll, funcName);
 
-    // Syscall stubs in ntdll are small — typically 20-30 bytes
+    // Syscall stubs in ntdll are small - typically 20-30 bytes
     // We only need to restore the first ~20 bytes (the hook overwrites 5-14 bytes)
     
     // Find the same function in the clean copy by offset
@@ -293,9 +293,9 @@ UnhookSingleFunction("NtCreateThreadEx", cleanNtdll);
 
 ### Why partial unhooking is stealthier
 
-- Smaller memory change — less likely to be caught by periodic integrity checks
-- EDR's hooks on non-security functions remain intact — the EDR doesn't notice most of its hooks were removed
-- Faster — only a few `memcpy` calls instead of a large section copy
+- Smaller memory change - less likely to be caught by periodic integrity checks
+- EDR's hooks on non-security functions remain intact - the EDR doesn't notice most of its hooks were removed
+- Faster - only a few `memcpy` calls instead of a large section copy
 
 ### Drawback
 
@@ -310,9 +310,9 @@ A technique that suspends all EDR threads before unhooking, preventing the EDR f
 ```
 Normal unhooking timeline:
   T=0  Your code calls VirtualProtect on ntdll .text
-  T=1  EDR's hook on VirtualProtect fires — EDR logs "ntdll being made writable"
+  T=1  EDR's hook on VirtualProtect fires - EDR logs "ntdll being made writable"
   T=2  Your code copies clean bytes
-  T=3  EDR's integrity check thread wakes up — sees hooks are gone
+  T=3  EDR's integrity check thread wakes up - sees hooks are gone
   T=4  EDR alerts: "hooks removed from ntdll"
 ```
 
@@ -323,11 +323,11 @@ Perun's Fart timeline:
   T=0  Enumerate all threads in the process
   T=1  Identify EDR's threads (they belong to the EDR DLL)
   T=2  Suspend all EDR threads
-  T=3  Unhook ntdll (nobody watching — EDR threads are frozen)
+  T=3  Unhook ntdll (nobody watching - EDR threads are frozen)
   T=4  Perform malicious operations (injection, etc.)
   T=5  Re-hook ntdll (put the hooks back)
   T=6  Resume EDR threads
-  T=7  EDR wakes up — hooks are intact — nothing suspicious detected
+  T=7  EDR wakes up - hooks are intact - nothing suspicious detected
 ```
 
 ```c
@@ -377,13 +377,13 @@ void PerunsFart() {
     } while (Thread32Next(hSnap, &te));
     CloseHandle(hSnap);
 
-    // 4. EDR threads are frozen — unhook ntdll
+    // 4. EDR threads are frozen - unhook ntdll
     UnhookNtdllFromDisk();  // or KnownDlls, etc.
 
     // 5. Perform your operations (injection, shellcode, etc.)
     // ... malicious operations here ...
 
-    // 6. Re-hook ntdll (put EDR's hooks back) — optional
+    // 6. Re-hook ntdll (put EDR's hooks back) - optional
     //    Read the currently loaded (hooked) ntdll from another process
     //    or save the hooked bytes before unhooking
 
@@ -437,7 +437,7 @@ Your code: VirtualProtect(ntdll_text, PAGE_READWRITE)
   → EDR hook fires: "ntdll code section being made writable? ALERT"
 ```
 
-**Counter**: Use a direct syscall for `NtProtectVirtualMemory` — the hook doesn't fire. But then you need the SSN without calling hooked functions... chicken-and-egg.
+**Counter**: Use a direct syscall for `NtProtectVirtualMemory` - the hook doesn't fire. But then you need the SSN without calling hooked functions... chicken-and-egg.
 
 **Solution**: Use Hell's Gate / Halo's Gate to resolve the SSN from the hooked ntdll (the SSN bytes are usually still visible even in hooked functions), then make the direct syscall.
 
@@ -451,7 +451,7 @@ The Threat Intelligence ETW provider can detect `NtProtectVirtualMemory` calls t
 
 Some EDRs set the `PAGE_GUARD` flag on ntdll's .text section. Any access triggers a `STATUS_GUARD_PAGE_VIOLATION` exception that the EDR catches in its exception handler.
 
-**Counter**: remove the `PAGE_GUARD` flag first with `VirtualProtect` — but that itself may be monitored.
+**Counter**: remove the `PAGE_GUARD` flag first with `VirtualProtect` - but that itself may be monitored.
 
 ## Choosing an Unhooking Source
 
@@ -468,9 +468,9 @@ Some EDRs set the `PAGE_GUARD` flag on ntdll's .text section. Any access trigger
 
 ## Key Takeaways
 
-1. Unhooking replaces EDR-modified ntdll bytes with clean originals — hooks disappear
+1. Unhooking replaces EDR-modified ntdll bytes with clean originals - hooks disappear
 2. Three sources for clean bytes: disk file, KnownDlls section, or a fresh process's copy
-3. KnownDlls avoids file I/O and minifilter detection — generally the best source
+3. KnownDlls avoids file I/O and minifilter detection - generally the best source
 4. Partial unhooking (only the functions you need) is stealthier than full .text replacement
 5. Perun's Fart suspends EDR threads to prevent real-time detection of the unhook
 6. EDRs detect unhooking via periodic integrity checks, VirtualProtect monitoring, and kernel ETW
@@ -478,4 +478,4 @@ Some EDRs set the `PAGE_GUARD` flag on ntdll's .text section. Any access trigger
 
 ---
 
-[← Previous: 14 — Direct & Indirect Syscalls](14-syscalls.md) | [Next: 16 — Call Stack Spoofing →](16-call-stack-spoofing.md)
+[← Previous: 14 - Direct & Indirect Syscalls](14-syscalls.md) | [Next: 16 - Call Stack Spoofing →](16-call-stack-spoofing.md)

@@ -1,8 +1,8 @@
-# 17 — Sleep Obfuscation
+# 17 - Sleep Obfuscation
 
 ## The Problem
 
-A beacon spends most of its time sleeping — waiting between C2 callbacks. During that sleep window, the beacon's shellcode sits in memory as readable, executable bytes. EDR memory scanners run periodically, and if they scan during a sleep cycle (which is most of the time), they find the beacon.
+A beacon spends most of its time sleeping - waiting between C2 callbacks. During that sleep window, the beacon's shellcode sits in memory as readable, executable bytes. EDR memory scanners run periodically, and if they scan during a sleep cycle (which is most of the time), they find the beacon.
 
 ```
 Beacon lifecycle:
@@ -32,16 +32,16 @@ During sleep:
 
 ### The chicken-and-egg problem
 
-If the shellcode encrypts itself, what decrypts it when it's time to wake up? The decryption routine can't be in the encrypted region — it would be encrypted too.
+If the shellcode encrypts itself, what decrypts it when it's time to wake up? The decryption routine can't be in the encrypted region - it would be encrypted too.
 
 Solutions:
-1. **Timer callbacks** — register a system timer that fires after the sleep interval. The timer callback (running from system code) decrypts the beacon.
-2. **APC callbacks** — queue an APC that decrypts the beacon.
-3. **External thread** — a separate thread handles the encrypt/decrypt cycle.
+1. **Timer callbacks** - register a system timer that fires after the sleep interval. The timer callback (running from system code) decrypts the beacon.
+2. **APC callbacks** - queue an APC that decrypts the beacon.
+3. **External thread** - a separate thread handles the encrypt/decrypt cycle.
 
-## Ekko — Timer-Based Sleep Obfuscation
+## Ekko - Timer-Based Sleep Obfuscation
 
-Ekko uses `CreateTimerQueueTimer` to schedule the encryption and decryption as system timer callbacks. The entire cycle runs from system thread pool threads — no beacon code executes during the process.
+Ekko uses `CreateTimerQueueTimer` to schedule the encryption and decryption as system timer callbacks. The entire cycle runs from system thread pool threads - no beacon code executes during the process.
 
 ### How Ekko works
 
@@ -65,7 +65,7 @@ Step 8: WaitForSingleObject returns → beacon wakes up, decrypted and executabl
 
 ### Key API: SystemFunction032
 
-`SystemFunction032` is an undocumented function in `advapi32.dll` that performs RC4 encryption/decryption. It's a Microsoft-signed function already present in every Windows process — no suspicious DLL loads, no custom crypto implementation.
+`SystemFunction032` is an undocumented function in `advapi32.dll` that performs RC4 encryption/decryption. It's a Microsoft-signed function already present in every Windows process - no suspicious DLL loads, no custom crypto implementation.
 
 ```c
 // SystemFunction032 prototype
@@ -81,7 +81,7 @@ typedef NTSTATUS (WINAPI *pSystemFunction032)(USTRING *data, USTRING *key);
 USTRING data = { beaconSize, beaconSize, beaconAddress };
 USTRING key  = { keyLen, keyLen, keyBuffer };
 
-// Encrypt (RC4 is symmetric — same call encrypts and decrypts)
+// Encrypt (RC4 is symmetric - same call encrypts and decrypts)
 SystemFunction032(&data, &key);
 // ... sleep ...
 SystemFunction032(&data, &key);  // decrypt with same key
@@ -129,16 +129,16 @@ void EkkoSleep(DWORD sleepMs) {
     // Timer 1: VirtualProtect(beaconAddr, beaconSize, PAGE_READWRITE, &old)
     CONTEXT ctx1 = BuildContext(VirtualProtect, beaconAddr, beaconSize, PAGE_READWRITE, &old);
     
-    // Timer 2: SystemFunction032(&dataStruct, &keyStruct) — ENCRYPT
+    // Timer 2: SystemFunction032(&dataStruct, &keyStruct) - ENCRYPT
     CONTEXT ctx2 = BuildContext(SystemFunction032, &dataStruct, &keyStruct, 0, 0);
     
-    // Timer 3: SystemFunction032(&dataStruct, &keyStruct) — DECRYPT
+    // Timer 3: SystemFunction032(&dataStruct, &keyStruct) - DECRYPT
     CONTEXT ctx3 = BuildContext(SystemFunction032, &dataStruct, &keyStruct, 0, 0);
     
     // Timer 4: VirtualProtect(beaconAddr, beaconSize, PAGE_EXECUTE_READ, &old)
     CONTEXT ctx4 = BuildContext(VirtualProtect, beaconAddr, beaconSize, PAGE_EXECUTE_READ, &old);
     
-    // Timer 5: SetEvent(hEvent) — wake up the beacon
+    // Timer 5: SetEvent(hEvent) - wake up the beacon
     CONTEXT ctx5 = BuildContext(SetEvent, hEvent, 0, 0, 0);
     
     // Schedule timers
@@ -152,7 +152,7 @@ void EkkoSleep(DWORD sleepMs) {
     // Sleep until the event is signaled (by Timer 5)
     WaitForSingleObject(hEvent, INFINITE);
     
-    // Beacon is now decrypted and executable — continue operations
+    // Beacon is now decrypted and executable - continue operations
     DeleteTimerQueue(hTimerQueue);
     CloseHandle(hEvent);
 }
@@ -160,13 +160,13 @@ void EkkoSleep(DWORD sleepMs) {
 
 ### Why Ekko is effective
 
-- **No beacon code runs during sleep** — all operations are performed by system timer callbacks
-- **Memory is encrypted** — scanners see random bytes
-- **Memory is not executable during sleep** — `PAGE_READWRITE` instead of `PAGE_EXECUTE_READ`
-- **Clean call stacks** — timer callbacks run from `ntdll!TppTimerQueueExpiration` and system thread pool routines
-- **No custom crypto** — uses Microsoft's `SystemFunction032`, which is a legitimate system function
+- **No beacon code runs during sleep** - all operations are performed by system timer callbacks
+- **Memory is encrypted** - scanners see random bytes
+- **Memory is not executable during sleep** - `PAGE_READWRITE` instead of `PAGE_EXECUTE_READ`
+- **Clean call stacks** - timer callbacks run from `ntdll!TppTimerQueueExpiration` and system thread pool routines
+- **No custom crypto** - uses Microsoft's `SystemFunction032`, which is a legitimate system function
 
-## Foliage — APC-Based Sleep Obfuscation
+## Foliage - APC-Based Sleep Obfuscation
 
 Instead of timer callbacks, Foliage uses **Asynchronous Procedure Calls (APCs)** to schedule the encrypt/decrypt cycle.
 
@@ -190,7 +190,7 @@ APCs execute when a thread enters an **alertable wait state** (`SleepEx`, `WaitF
 // Queue an APC to encrypt
 QueueUserAPC(EncryptAPC, GetCurrentThread(), (ULONG_PTR)&params);
 
-// Enter alertable wait — APC fires
+// Enter alertable wait - APC fires
 SleepEx(sleepTime, TRUE);
 
 // After sleep, decrypt APC runs
@@ -205,7 +205,7 @@ SleepEx(sleepTime, TRUE);
 | Call stack during encrypt/decrypt | System timer threads | Current thread with APC frames |
 | Complexity | Higher (cross-thread context manipulation) | Lower |
 
-## Gargoyle — ROP-Based Sleep Obfuscation
+## Gargoyle - ROP-Based Sleep Obfuscation
 
 Gargoyle uses Return-Oriented Programming to build the entire encrypt/sleep/decrypt cycle from ROP gadgets in legitimate modules.
 
@@ -215,12 +215,12 @@ Gargoyle uses Return-Oriented Programming to build the entire encrypt/sleep/decr
 Instead of calling VirtualProtect and SystemFunction032 directly (which leaves traces),
 build a ROP chain that does:
 
-1. VirtualProtect(beacon, RW)         — via gadgets in kernel32
-2. SystemFunction032(encrypt)         — via gadgets in advapi32
-3. WaitForSingleObject(event, sleep)  — via gadgets in kernel32
-4. SystemFunction032(decrypt)         — via gadgets in advapi32
-5. VirtualProtect(beacon, RX)         — via gadgets in kernel32
-6. Return to beacon                   — continue execution
+1. VirtualProtect(beacon, RW)         - via gadgets in kernel32
+2. SystemFunction032(encrypt)         - via gadgets in advapi32
+3. WaitForSingleObject(event, sleep)  - via gadgets in kernel32
+4. SystemFunction032(decrypt)         - via gadgets in advapi32
+5. VirtualProtect(beacon, RX)         - via gadgets in kernel32
+6. Return to beacon                   - continue execution
 ```
 
 The entire chain runs through legitimate module addresses. At no point does the instruction pointer leave backed module memory.
@@ -237,7 +237,7 @@ The original Gargoyle technique focuses on making the beacon's memory non-execut
 2. Register a timer callback that triggers the ROP chain
    - The callback uses SetThreadContext to redirect a thread to the ROP chain
 
-3. VirtualProtect(beaconAddr, PAGE_READWRITE)  — mark non-executable
+3. VirtualProtect(beaconAddr, PAGE_READWRITE)  - mark non-executable
 
 4. Sleep (beacon is NX, undetectable as code)
 
@@ -257,7 +257,7 @@ The original Gargoyle technique focuses on making the beacon's memory non-execut
 
 - Finding suitable gadgets in the target system's loaded modules
 - Gadget addresses change with ASLR (must be resolved at runtime)
-- Complex to implement correctly — one wrong stack alignment crashes the process
+- Complex to implement correctly - one wrong stack alignment crashes the process
 - Slower execution due to many small gadget jumps
 
 ## Combining Module Stomping + Sleep Obfuscation
@@ -276,8 +276,8 @@ Sleep obfuscation:
   → Memory protection is RW (not executable)
 
 Combined result:
-  While awake: beacon runs from mshtml.dll — looks legitimate
-  While asleep: mshtml.dll contains encrypted noise — nothing to detect
+  While awake: beacon runs from mshtml.dll - looks legitimate
+  While asleep: mshtml.dll contains encrypted noise - nothing to detect
 ```
 
 ```
@@ -332,7 +332,7 @@ During sleep, the beacon's thread is in a wait state. The EDR can examine:
 
 ### Heap-based detection
 
-Ekko and similar techniques leave artifacts in heap memory — the `CONTEXT` structures, `USTRING` structures, and RC4 keys. These can be found by scanning heap allocations.
+Ekko and similar techniques leave artifacts in heap memory - the `CONTEXT` structures, `USTRING` structures, and RC4 keys. These can be found by scanning heap allocations.
 
 ### Call stack during sleep
 
@@ -367,7 +367,7 @@ Gen 5: Beacon hibernation + on-demand wake
 
 ## Key Takeaways
 
-1. Beacons sleep 98%+ of the time — memory scanning during sleep is the primary detection risk
+1. Beacons sleep 98%+ of the time - memory scanning during sleep is the primary detection risk
 2. Sleep obfuscation encrypts beacon memory and removes executable permissions during sleep
 3. Ekko uses timer callbacks to schedule encrypt/decrypt cycles from system thread pool threads
 4. Foliage uses APCs (lighter weight, same thread) for the same purpose
@@ -377,4 +377,4 @@ Gen 5: Beacon hibernation + on-demand wake
 
 ---
 
-[← Previous: 16 — Call Stack Spoofing](16-call-stack-spoofing.md) | [Next: 18 — AMSI & ETW Bypasses →](18-amsi-etw-bypass.md)
+[← Previous: 16 - Call Stack Spoofing](16-call-stack-spoofing.md) | [Next: 18 - AMSI & ETW Bypasses →](18-amsi-etw-bypass.md)
