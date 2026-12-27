@@ -1,35 +1,66 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>C2 Frameworks & Infrastructure · Malek Abbes</title>
+<title>C2 Frameworks & Infrastructure - Malek Abbes</title>
 <meta name="description" content="Cobalt Strike, Sliver, Mythic, Havoc, malleable profiles, redirectors, domain fronting.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23d23c33'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='18' font-weight='700' fill='%23fff' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/style.css">
+<script>(function(){var e=localStorage.getItem("theme");if(e)document.documentElement.setAttribute("data-theme",e)})()</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <div id="progress"></div>
 <header class="topbar">
-  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
-  <nav class="topnav">
-    <a href="index.html">Contents</a>
-    <a href="glossary.html">Glossary</a>
-    <a href="resources.html">Resources</a>
-    <a href="https://xmalekk.github.io/">Portfolio</a>
-    <a href="https://github.com/xMalekk/windows-internals">Source</a>
-  </nav>
+  <div class="brand"><a class="nostyle" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a></div>
+  <div class="topnav">
+    <nav><ul>
+      <li><a href="index.html">Contents</a></li>
+      <li><a href="glossary.html">Glossary</a></li>
+      <li><a href="resources.html">Resources</a></li>
+      <li><a href="https://xmalekk.github.io/">Portfolio</a></li>
+      <li><a href="https://github.com/xMalekk/windows-internals">Source</a></li>
+    </ul></nav>
+    <button id="theme-toggle" onclick="toggleTheme()" title="Toggle theme">&#9790;</button>
+  </div>
 </header>
-<div class="layout">
-<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><div class="rail-part">Begin Here</div><ul><li><a href="00-introduction.html"><span class="n">00</span><span>Introduction: The Descent</span></a></li></ul><div class="rail-part">Part I · Foundations</div><ul><li><a href="01-windows-architecture.html"><span class="n">01</span><span>Windows Architecture</span></a></li><li><a href="02-processes-threads-memory.html"><span class="n">02</span><span>Processes, Threads &amp; Memory</span></a></li><li><a href="03-pe-format.html"><span class="n">03</span><span>The PE Format</span></a></li><li><a href="04-dlls-and-loading.html"><span class="n">04</span><span>DLLs &amp; The Loader</span></a></li><li><a href="05-windows-apis-and-syscalls.html"><span class="n">05</span><span>Windows APIs &amp; The Syscall Path</span></a></li></ul><div class="rail-part">Part II · The Defensive Landscape</div><ul><li><a href="06-edr-architecture.html"><span class="n">06</span><span>EDR Architecture</span></a></li><li><a href="07-user-mode-hooks.html"><span class="n">07</span><span>User-Mode Hooking</span></a></li><li><a href="08-kernel-defenses.html"><span class="n">08</span><span>Kernel-Mode Defenses</span></a></li><li><a href="09-etw.html"><span class="n">09</span><span>ETW (Event Tracing for Windows)</span></a></li><li><a href="10-amsi.html"><span class="n">10</span><span>AMSI &amp; Script-Level Defenses</span></a></li></ul><div class="rail-part">Part III · Offensive Tradecraft</div><ul><li><a href="11-shellcode-and-loaders.html"><span class="n">11</span><span>Shellcode &amp; Loaders</span></a></li><li><a href="12-process-injection.html"><span class="n">12</span><span>Process Injection</span></a></li><li><a href="13-module-stomping.html"><span class="n">13</span><span>Module Stomping &amp; DLL Hollowing</span></a></li><li><a href="14-syscalls.html"><span class="n">14</span><span>Direct &amp; Indirect Syscalls</span></a></li><li><a href="15-unhooking.html"><span class="n">15</span><span>Unhooking Techniques</span></a></li><li><a href="16-call-stack-spoofing.html"><span class="n">16</span><span>Call Stack Spoofing</span></a></li><li><a href="17-sleep-obfuscation.html"><span class="n">17</span><span>Sleep Obfuscation</span></a></li><li><a href="18-amsi-etw-bypass.html"><span class="n">18</span><span>AMSI &amp; ETW Bypasses</span></a></li><li><a href="19-c2-frameworks.html" class="active"><span class="n">19</span><span>C2 Frameworks &amp; Infrastructure</span></a></li></ul><div class="rail-part">Part IV · Delivery &amp; Post-Exploitation</div><ul><li><a href="20-initial-access.html"><span class="n">20</span><span>Initial Access &amp; Delivery</span></a></li><li><a href="21-post-exploitation.html"><span class="n">21</span><span>Post-Exploitation Tradecraft</span></a></li></ul><div class="rail-part">Part V · Exploit Development</div><ul><li><a href="22-exploit-dev-foundations.html"><span class="n">22</span><span>Exploit Development Foundations</span></a></li></ul><div class="rail-part">Reference</div><ul><li><a href="glossary.html"><span class="n">§</span><span>Glossary</span></a></li><li><a href="resources.html"><span class="n">§</span><span>Resources</span></a></li></ul></aside>
 <main id="main" class="chapter">
   <nav class="lessonbar"><a href="18-amsi-etw-bypass.html">&#8592; AMSI &amp; ETW Bypasses</a><a href="20-initial-access.html">Initial Access &amp; Delivery &#8594;</a></nav>
-  <span class="kicker">Part III · OFFENSIVE TRADECRAFT · Chapter 19 &middot; 14 min read</span>
+  <span class="kicker">Part III - OFFENSIVE TRADECRAFT - Chapter 19 &middot; 14 min read</span>
   <h1>C2 Frameworks &amp; Infrastructure</h1>
+  <details class="toc-inline"><summary>On this page</summary><nav><a href="#what-is-c2" class="h2">What Is C2?</a>
+<a href="#beacon-architecture" class="h2">Beacon Architecture</a>
+<a href="#sleep-and-jitter" class="h3">Sleep and Jitter</a>
+<a href="#staged-vs-stageless" class="h3">Staged vs Stageless</a>
+<a href="#communication-channels" class="h2">Communication Channels</a>
+<a href="#httphttps" class="h3">HTTP/HTTPS</a>
+<a href="#dns" class="h3">DNS</a>
+<a href="#smb-named-pipes" class="h3">SMB Named Pipes</a>
+<a href="#tcp" class="h3">TCP</a>
+<a href="#other-channels" class="h3">Other Channels</a>
+<a href="#cobalt-strike" class="h2">Cobalt Strike</a>
+<a href="#architecture" class="h3">Architecture</a>
+<a href="#malleable-c2-profiles" class="h3">Malleable C2 Profiles</a>
+<a href="#beacon-object-files-bofs" class="h3">Beacon Object Files (BOFs)</a>
+<a href="#common-beacon-commands" class="h3">Common Beacon Commands</a>
+<a href="#aggressor-script" class="h3">Aggressor Script</a>
+<a href="#sliver" class="h2">Sliver</a>
+<a href="#key-features" class="h3">Key Features</a>
+<a href="#mythic" class="h2">Mythic</a>
+<a href="#web-ui" class="h3">Web UI</a>
+<a href="#havoc" class="h2">Havoc</a>
+<a href="#brute-ratel" class="h2">Brute Ratel</a>
+<a href="#c2-infrastructure" class="h2">C2 Infrastructure</a>
+<a href="#redirectors" class="h3">Redirectors</a>
+<a href="#domain-fronting" class="h3">Domain Fronting</a>
+<a href="#domain-categorization" class="h3">Domain Categorization</a>
+<a href="#https-certificates" class="h3">HTTPS Certificates</a>
+<a href="#dns-c2-setup" class="h3">DNS C2 Setup</a>
+<a href="#infrastructure-segregation" class="h3">Infrastructure Segregation</a>
+<a href="#operational-security-opsec" class="h3">Operational Security (OPSEC)</a>
+<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></details>
   <article class="prose">
 <h2 id="what-is-c2">What Is C2?</h2>
 <p>Command and Control (C2) is the communication channel between an attacker and compromised systems. The C2 server sends commands to implants (beacons/agents) running on victim machines, receives output, and manages the operation.</p>
@@ -423,48 +454,17 @@ DON'T:
   </article>
   <nav class="pager"><a class="prev" href="18-amsi-etw-bypass.html"><span class="dir">&#8592; Previous</span><span class="ttl">AMSI &amp; ETW Bypasses</span></a><a class="next" href="20-initial-access.html"><span class="dir">Next &#8594;</span><span class="ttl">Initial Access &amp; Delivery</span></a></nav>
 </main>
-<aside class="rail-right"><div class="label">On this page</div><nav><a href="#what-is-c2" class="h2">What Is C2?</a>
-<a href="#beacon-architecture" class="h2">Beacon Architecture</a>
-<a href="#sleep-and-jitter" class="h3">Sleep and Jitter</a>
-<a href="#staged-vs-stageless" class="h3">Staged vs Stageless</a>
-<a href="#communication-channels" class="h2">Communication Channels</a>
-<a href="#httphttps" class="h3">HTTP/HTTPS</a>
-<a href="#dns" class="h3">DNS</a>
-<a href="#smb-named-pipes" class="h3">SMB Named Pipes</a>
-<a href="#tcp" class="h3">TCP</a>
-<a href="#other-channels" class="h3">Other Channels</a>
-<a href="#cobalt-strike" class="h2">Cobalt Strike</a>
-<a href="#architecture" class="h3">Architecture</a>
-<a href="#malleable-c2-profiles" class="h3">Malleable C2 Profiles</a>
-<a href="#beacon-object-files-bofs" class="h3">Beacon Object Files (BOFs)</a>
-<a href="#common-beacon-commands" class="h3">Common Beacon Commands</a>
-<a href="#aggressor-script" class="h3">Aggressor Script</a>
-<a href="#sliver" class="h2">Sliver</a>
-<a href="#key-features" class="h3">Key Features</a>
-<a href="#mythic" class="h2">Mythic</a>
-<a href="#web-ui" class="h3">Web UI</a>
-<a href="#havoc" class="h2">Havoc</a>
-<a href="#brute-ratel" class="h2">Brute Ratel</a>
-<a href="#c2-infrastructure" class="h2">C2 Infrastructure</a>
-<a href="#redirectors" class="h3">Redirectors</a>
-<a href="#domain-fronting" class="h3">Domain Fronting</a>
-<a href="#domain-categorization" class="h3">Domain Categorization</a>
-<a href="#https-certificates" class="h3">HTTPS Certificates</a>
-<a href="#dns-c2-setup" class="h3">DNS C2 Setup</a>
-<a href="#infrastructure-segregation" class="h3">Infrastructure Segregation</a>
-<a href="#operational-security-opsec" class="h3">Operational Security (OPSEC)</a>
-<a href="#key-takeaways" class="h2">Key Takeaways</a></nav></aside>
-</div>
 <footer class="foot">
-  <span>&copy; 2026 Malek Abbes</span>
-  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
-  only against systems you own or have written permission to test.</span>
-  <span><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">malekabbes.dev</a></span>
+  <p>&copy; 2026 Malek Abbes</p>
+  <p class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</p>
+  <p><a href="https://github.com/xMalekk/windows-internals">Source on GitHub</a> &middot; <a href="https://xmalekk.github.io/">Portfolio</a></p>
 </footer>
 <script>
+function toggleTheme(){var t=document.documentElement.getAttribute("data-theme"),n=t==="light"?"dark":"light";document.documentElement.setAttribute("data-theme",n);localStorage.setItem("theme",n);document.getElementById("theme-toggle").textContent=n==="light"?"\u263D":"\u2600"}
+(function(){var t=localStorage.getItem("theme"),b=document.getElementById("theme-toggle");if(b)b.textContent=(!t||t==="dark")?"\u2600":"\u263D"})();
 (function(){
   var bar=document.getElementById('progress');
-  var main=document.getElementById('main');
   function onScroll(){
     if(bar){var h=document.documentElement;
       var sc=h.scrollTop||document.body.scrollTop;
@@ -472,20 +472,6 @@ DON'T:
       bar.style.width=(sc/max*100)+'%';}
   }
   window.addEventListener('scroll',onScroll,{passive:true});onScroll();
-  // scrollspy for right rail + left rail
-  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
-  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
-  if(heads.length){
-    var obs=new IntersectionObserver(function(es){
-      es.forEach(function(e){
-        if(e.isIntersecting){
-          links.forEach(function(l){l.classList.remove('active');});
-          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
-          if(m)m.classList.add('active');
-        }});
-    },{rootMargin:'-10% 0px -75% 0px'});
-    heads.forEach(function(h){obs.observe(h);});
-  }
 })();
 </script>
 </body></html>

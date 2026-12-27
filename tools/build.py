@@ -94,7 +94,6 @@ def read(path):
         with open(path, "r", encoding="utf-8") as f:
             return f.read()
     except OSError:
-        # some files may be AV-locked in the working tree; read the git blob
         import subprocess
         name = os.path.basename(path)
         out = subprocess.run(["git", "show", f"HEAD:{name}"], cwd=ROOT,
@@ -106,8 +105,6 @@ def read(path):
 _LI = re.compile(r'^\s*([-*+]|\d+[.)])\s+\S')
 
 def preprocess(text):
-    """GitHub renders a list that directly follows a paragraph line; Python-Markdown
-    needs a blank line first. Insert one, but never inside fenced code blocks."""
     lines = text.split("\n")
     out = []
     in_fence = False
@@ -130,19 +127,15 @@ def preprocess(text):
     return "\n".join(out)
 
 def strip_title_and_nav(src):
-    """Return (title, body_without_h1_and_footer_nav)."""
     lines = src.split("\n")
     title = None
-    # first H1
     for i, ln in enumerate(lines):
         if ln.startswith("# "):
             raw = ln[2:].strip()
-            # drop a leading "NN - " / "NN — " chapter-number prefix, whatever the dash
             m = re.match(r'^\d+\s*[\u2014\u2013-]\s*(.*)$', raw)
             title = m.group(1).strip() if m else raw
             del lines[i]
             break
-    # drop trailing footer nav (a line that starts with '[' and links out) + its rule
     while lines and lines[-1].strip() == "":
         lines.pop()
     if lines and lines[-1].lstrip().startswith("[") and "](" in lines[-1]:
@@ -154,12 +147,9 @@ def strip_title_and_nav(src):
     return title or "Untitled", "\n".join(lines)
 
 def fix_links(h):
-    # internal .md links -> .html
     return re.sub(r'(href="(?!https?:)[^"]+?)\.md(#[^"]*)?"', r'\1.html\2"', h)
 
 def dedash(s):
-    """House style: no em/en dashes anywhere. Replace with a spaced hyphen
-    (or a plain hyphen when unspaced)."""
     for a, b in ((" \u2014 ", " - "), (" \u2013 ", " - "),
                  (" &mdash; ", " - "), (" &ndash; ", " - "),
                  ("&mdash;", " - "), ("&ndash;", "-"),
@@ -172,7 +162,7 @@ def reading_time(src):
     words = len(re.findall(r"\w+", src))
     return max(1, round(words / 200))
 
-def onthispage(toc_tokens):
+def inline_toc(toc_tokens):
     items = []
     def walk(tokens):
         for t in tokens:
@@ -183,75 +173,53 @@ def onthispage(toc_tokens):
     walk(toc_tokens)
     if not items:
         return ""
-    # toc_tokens 'name' is already HTML-safe (escaped by the toc extension); don't double-escape
     links = "\n".join(
         f'<a href="#{i}" class="{"h3" if lvl==3 else "h2"}">{name}</a>'
         for lvl, i, name in items)
-    return f'<aside class="rail-right"><div class="label">On this page</div><nav>{links}</nav></aside>'
-
-def left_rail(active_slug):
-    out = ['<aside class="rail-left"><div class="rail-head">Field Manual &middot; Contents</div><ul>']
-    for pk in PART_ORDER:
-        p = PARTS[pk]
-        label = (f"Part {p['depth']} \u00b7 {p['title']}" if p["depth"] else p["title"])
-        first = True
-        block = []
-        for slug, _src, num, part, _desc in ENTRIES:
-            if part != pk:
-                continue
-            if first:
-                block.append(f'</ul><div class="rail-part">{html.escape(label)}</div><ul>')
-                first = False
-            cls = ' class="active"' if slug == active_slug else ""
-            title = TITLES[slug]
-            block.append(
-                f'<li><a href="{slug}.html"{cls}><span class="n">{num}</span>'
-                f'<span>{html.escape(title)}</span></a></li>')
-        out += block
-    out.append("</ul></aside>")
-    # remove the stray leading empty <ul></ul>
-    return "".join(out).replace("<ul></ul>", "", 1)
+    return f'<details class="toc-inline"><summary>On this page</summary><nav>{links}</nav></details>'
 
 def kicker_for(slug, num, part):
     p = PARTS[part]
     if part == "front":
-        return "Field Manual \u00b7 Begin Here"
+        return "Field Manual - Begin Here"
     if part == "ap":
         return "Reference"
-    return f"Part {p['depth']} \u00b7 {p['title'].upper()} \u00b7 Chapter {num}"
+    return f"Part {p['depth']} - {p['title'].upper()} - Chapter {num}"
 
 def topbar(active="course"):
     return f'''<header class="topbar">
-  <a class="brand" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a>
-  <nav class="topnav">
-    <a href="index.html"{' aria-current="page"' if active=="course" else ''}>Contents</a>
-    <a href="glossary.html">Glossary</a>
-    <a href="resources.html">Resources</a>
-    <a href="{PORTFOLIO}">Portfolio</a>
-    <a href="{REPO}">Source</a>
-  </nav>
+  <div class="brand"><a class="nostyle" href="index.html">RING3 <span class="arrow">&#8594;</span> RING0</a></div>
+  <div class="topnav">
+    <nav><ul>
+      <li><a href="index.html"{' aria-current="page"' if active=="course" else ''}>Contents</a></li>
+      <li><a href="glossary.html">Glossary</a></li>
+      <li><a href="resources.html">Resources</a></li>
+      <li><a href="{PORTFOLIO}">Portfolio</a></li>
+      <li><a href="{REPO}">Source</a></li>
+    </ul></nav>
+    <button id="theme-toggle" onclick="toggleTheme()" title="Toggle theme">&#9790;</button>
+  </div>
 </header>'''
 
 def foot():
     return f'''<footer class="foot">
-  <span>&copy; {YEAR} {AUTHOR}</span>
-  <span class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
-  only against systems you own or have written permission to test.</span>
-  <span><a href="{REPO}">Source on GitHub</a> &middot; <a href="{PORTFOLIO}">malekabbes.dev</a></span>
+  <p>&copy; {YEAR} {AUTHOR}</p>
+  <p class="disclaimer">For authorised testing, lab study, and CTFs only. Run these techniques
+  only against systems you own or have written permission to test.</p>
+  <p><a href="{REPO}">Source on GitHub</a> &middot; <a href="{PORTFOLIO}">Portfolio</a></p>
 </footer>'''
 
 HEAD = '''<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{title}</title>
 <meta name="description" content="{desc}">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d23c33'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' fill='%23f4f1e8' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23d23c33'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='18' font-weight='700' fill='%23fff' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/style.css">
+<script>(function(){{var e=localStorage.getItem("theme");if(e)document.documentElement.setAttribute("data-theme",e)}})()</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -260,9 +228,10 @@ HEAD = '''<!DOCTYPE html>
 '''
 
 SCRIPT = '''<script>
+function toggleTheme(){var t=document.documentElement.getAttribute("data-theme"),n=t==="light"?"dark":"light";document.documentElement.setAttribute("data-theme",n);localStorage.setItem("theme",n);document.getElementById("theme-toggle").textContent=n==="light"?"\\u263D":"\\u2600"}
+(function(){var t=localStorage.getItem("theme"),b=document.getElementById("theme-toggle");if(b)b.textContent=(!t||t==="dark")?"\\u2600":"\\u263D"})();
 (function(){
   var bar=document.getElementById('progress');
-  var main=document.getElementById('main');
   function onScroll(){
     if(bar){var h=document.documentElement;
       var sc=h.scrollTop||document.body.scrollTop;
@@ -270,27 +239,13 @@ SCRIPT = '''<script>
       bar.style.width=(sc/max*100)+'%';}
   }
   window.addEventListener('scroll',onScroll,{passive:true});onScroll();
-  // scrollspy for right rail + left rail
-  var links=[].slice.call(document.querySelectorAll('.rail-right nav a'));
-  var heads=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1));}).filter(Boolean);
-  if(heads.length){
-    var obs=new IntersectionObserver(function(es){
-      es.forEach(function(e){
-        if(e.isIntersecting){
-          links.forEach(function(l){l.classList.remove('active');});
-          var m=document.querySelector('.rail-right nav a[href="#'+e.target.id+'"]');
-          if(m)m.classList.add('active');
-        }});
-    },{rootMargin:'-10% 0px -75% 0px'});
-    heads.forEach(function(h){obs.observe(h);});
-  }
 })();
 </script>
 </body></html>'''
 
 # ---- build --------------------------------------------------------------
 TITLES = {}
-PAGES = {}   # slug -> rendered html (kept in memory so AV-locked pages can be staged via git)
+PAGES = {}
 
 def main_build():
     os.makedirs(OUT, exist_ok=True)
@@ -313,10 +268,11 @@ def main_build():
     for idx, (slug, srcname, num, part, desc, title, body, src) in enumerate(rendered):
         md.reset()
         content = fix_links(md.convert(preprocess(body)))
-        otp = onthispage(md.toc_tokens)
+        toc = inline_toc(md.toc_tokens)
         rt = reading_time(src)
         kick = kicker_for(slug, num, part)
         meta = f"{rt} min read"
+
         prev_a = '<a class="prev disabled"><span class="dir">&#8592; Prev</span></a>'
         next_a = '<a class="next disabled"><span class="dir">Next &#8594;</span></a>'
         if idx > 0:
@@ -333,21 +289,18 @@ def main_build():
         tnext = (f'<a href="{rendered[idx+1][0]}.html">{html.escape(rendered[idx+1][5])} &#8594;</a>'
                  if idx < len(rendered)-1 else '<a class="disabled">End &#8594;</a>')
 
-        page = HEAD.format(title=f"{title} \u00b7 {AUTHOR}", desc=html.escape(desc),
+        page = HEAD.format(title=f"{title} - {AUTHOR}", desc=html.escape(desc),
                            topbar=topbar(active=""))
-        page += f'''<div class="layout">
-{left_rail(slug)}
-<main id="main" class="chapter">
+        page += f'''<main id="main" class="chapter">
   <nav class="lessonbar">{tprev}{tnext}</nav>
   <span class="kicker">{html.escape(kick)} &middot; {meta}</span>
   <h1>{html.escape(title)}</h1>
+  {toc}
   <article class="prose">
 {content}
   </article>
   <nav class="pager">{prev_a}{next_a}</nav>
 </main>
-{otp}
-</div>
 {foot()}
 {SCRIPT}'''
         page = dedash(page)
@@ -364,9 +317,6 @@ def main_build():
     return PAGES
 
 def stage_locked_pages():
-    """Some generated pages (e.g. the credential-dumping chapter) get read-locked
-    or quarantined by AV. Stage those straight into git's object store from memory,
-    so they can still be committed and deployed."""
     import subprocess
     for name, content in PAGES.items():
         p = os.path.join(OUT, name)
@@ -387,40 +337,37 @@ def stage_locked_pages():
             print(f"  staged AV-locked page via git object: docs/{name} ({sha[:8]})")
 
 def build_index():
-    # masthead + descent table of contents
     total_min = 0
     body = []
     body.append(f'''<div class="wrap">
 <section class="masthead">
-  <span class="kicker">A Field Manual &middot; Ring 3 &rarr; Ring 0</span>
+  <span class="kicker">A Field Manual - Ring 3 &rarr; Ring 0</span>
   <h1>Windows Internals<br>&amp; <span class="thin">EDR Evasion</span></h1>
   <p class="lede">A guided <em>descent</em> from the application surface down through the loader,
-  the syscall boundary, and the machinery that watches it &mdash; to the techniques that live in the
+  the syscall boundary, and the machinery that watches it - to the techniques that live in the
   gap between what Windows does and what a sensor can actually see.</p>
 </section>
-<hr class="rule-heavy">
+<hr>
 <div class="meta-row">
   <span><b>{len(ENTRIES)}</b> chapters</span>
   <span><b>5</b> depths</span>
   <span>Foundations &rarr; Tradecraft &rarr; Exploit Dev</span>
   <span>by <b>{AUTHOR}</b></span>
 </div>
-<hr class="rule-thin">
+<hr>
 
 <section class="slab">
-  <div class="slab-grid">
-    <h2>Not a cookbook.<br>A way of seeing.</h2>
-    <div class="body">
-      <p>Every evasion technique worth knowing is really a statement about how Windows works.
-      You cannot hide a thread from an EDR without understanding what a thread <em>is</em>, where its
-      start address lives, and who gets told when it is created.</p>
-      <p>So this reads top to bottom. We start where applications call friendly Win32 functions and work
-      downward, layer by layer, until techniques that once looked like magic read like consequences.
-      Each offensive chapter closes with how the technique is <em>caught</em> &mdash; tradecraft is a
-      conversation between two sides, and you should learn both voices.</p>
-      <p>New here? Start with the <a href="00-introduction.html" style="color:var(--accent)">Introduction</a>,
-      set up the lab, then begin the descent.</p>
-    </div>
+  <h2>Not a cookbook. A way of seeing.</h2>
+  <div class="body">
+    <p>Every evasion technique worth knowing is really a statement about how Windows works.
+    You cannot hide a thread from an EDR without understanding what a thread <em>is</em>, where its
+    start address lives, and who gets told when it is created.</p>
+    <p>So this reads top to bottom. We start where applications call friendly Win32 functions and work
+    downward, layer by layer, until techniques that once looked like magic read like consequences.
+    Each offensive chapter closes with how the technique is <em>caught</em> - tradecraft is a
+    conversation between two sides, and you should learn both voices.</p>
+    <p>New here? Start with the <a href="00-introduction.html">Introduction</a>,
+    set up the lab, then begin the descent.</p>
   </div>
 </section>
 ''')
@@ -453,13 +400,13 @@ def build_index():
     body.append(f'''<div class="cta">
   <div>
     <h3>Start the descent.</h3>
-    <p>From Ring 3 to Ring 0, in order. No prior malware-dev experience assumed &mdash; just C and some assembly.</p>
+    <p>From Ring 3 to Ring 0, in order. No prior malware-dev experience assumed - just C and some assembly.</p>
   </div>
   <a class="btn" href="00-introduction.html">Open the Introduction &#8594;</a>
 </div>
 </div>''')
 
-    page = HEAD.format(title=f"Windows Internals &amp; EDR Evasion \u2014 {AUTHOR}",
+    page = HEAD.format(title=f"Windows Internals &amp; EDR Evasion - {AUTHOR}",
                        desc="A field manual on Windows internals and EDR evasion: a guided descent from user mode to the kernel, from foundations to offensive tradecraft and exploit development.",
                        topbar=topbar(active="course"))
     page += "\n".join(body) + "\n" + foot() + "\n" + SCRIPT
