@@ -178,6 +178,27 @@ def inline_toc(toc_tokens):
         for lvl, i, name in items)
     return f'<details class="toc-inline"><summary>On this page</summary><nav>{links}</nav></details>'
 
+def left_rail(active_slug):
+    parts_html = []
+    for pk in PART_ORDER:
+        p = PARTS[pk]
+        items = [e for e in ENTRIES if e[3] == pk]
+        if not items:
+            continue
+        if p["depth"]:
+            label = f'Part {p["depth"]}'
+        elif pk == "front":
+            label = "Start"
+        else:
+            label = p["title"]
+        links = []
+        for slug, _src, num, _part, _desc in items:
+            t = TITLES.get(slug, slug)
+            cur = ' class="cur"' if slug == active_slug else ''
+            links.append(f'<li><a href="{slug}.html"{cur}><span class="sn">{num}</span>{html.escape(t)}</a></li>')
+        parts_html.append(f'<div class="rail-part"><div class="rail-label">{html.escape(label)}</div><ul>{"".join(links)}</ul></div>')
+    return f'<aside class="left-rail"><nav>{"".join(parts_html)}</nav></aside>'
+
 def kicker_for(slug, num, part):
     p = PARTS[part]
     if part == "front":
@@ -216,7 +237,7 @@ HEAD = '''<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{title}</title>
 <meta name="description" content="{desc}">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23d23c33'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='18' font-weight='700' fill='%23fff' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%2317a2b8'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='18' font-weight='700' fill='%23fff' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/style.css">
 <script>(function(){{var e=localStorage.getItem("theme");if(e)document.documentElement.setAttribute("data-theme",e)}})()</script>
@@ -291,7 +312,10 @@ def main_build():
 
         page = HEAD.format(title=f"{title} - {AUTHOR}", desc=html.escape(desc),
                            topbar=topbar(active=""))
-        page += f'''<main id="main" class="chapter">
+        rail = left_rail(slug)
+        page += f'''<div class="layout">
+{rail}
+<main id="main" class="chapter">
   <nav class="lessonbar">{tprev}{tnext}</nav>
   <span class="kicker">{html.escape(kick)} &middot; {meta}</span>
   <h1>{html.escape(title)}</h1>
@@ -301,6 +325,7 @@ def main_build():
   </article>
   <nav class="pager">{prev_a}{next_a}</nav>
 </main>
+</div>
 {foot()}
 {SCRIPT}'''
         page = dedash(page)
